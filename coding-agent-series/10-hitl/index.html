@@ -1,0 +1,702 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coding Agent · 人机协作模式</title>
+<style>
+:root{
+  --bg:#080c13; --panel:#0e1421; --panel2:#0b111c;
+  --line:#1c2740; --line2:#263454;
+  --txt:#dbe4f2; --dim:#7e8ca6; --dim2:#5a6a86;
+  --cyan:#38bdf8; --cyan2:#7dd3fc; --violet:#a78bfa;
+  --green:#34d399; --red:#f87171; --amber:#fbbf24;
+  --lime:#a3e635; --lime2:#bef264;
+  --grad:linear-gradient(120deg,#a3e635,#34d399 55%,#38bdf8);
+  --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--txt); font-family:var(--sans); overflow-x:hidden;
+  background-image:
+    radial-gradient(900px 500px at 12% -10%, rgba(163,230,53,.08), transparent 60%),
+    radial-gradient(900px 560px at 88% -12%, rgba(56,189,248,.10), transparent 60%),
+    linear-gradient(rgba(125,160,220,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125,160,220,.045) 1px, transparent 1px);
+  background-size:auto,auto,46px 46px,46px 46px;
+}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(1200px 700px at 50% 120%, rgba(10,14,22,0), rgba(5,7,11,.55));}
+.wrap{max-width:1220px;margin:0 auto;padding:26px 26px 34px;position:relative;z-index:1}
+
+header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:16px}
+#orb{position:relative;width:44px;height:44px;flex:none}
+#orb .core{position:absolute;inset:10px;border-radius:50%;background:var(--grad);box-shadow:0 0 18px rgba(163,230,53,.65);animation:corePulse 2.6s ease-in-out infinite}
+#orb i{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgba(190,242,100,.55);animation:ping 2.6s cubic-bezier(0,.6,.4,1) infinite}
+#orb i:nth-child(2){animation-delay:.85s}
+#orb i:nth-child(3){animation-delay:1.7s}
+@keyframes ping{0%{transform:scale(.55);opacity:.9}80%,100%{transform:scale(1.35);opacity:0}}
+@keyframes corePulse{0%,100%{transform:scale(1)}50%{transform:scale(.82)}}
+#orb.success .core{background:linear-gradient(120deg,#34d399,#6ee7b7);box-shadow:0 0 22px rgba(52,211,153,.8)}
+h1{font-size:clamp(20px,2.6vw,28px);font-weight:800;letter-spacing:.5px}
+h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin:0 2px}
+.sub{margin-top:5px;color:var(--dim);font-size:13px;letter-spacing:.4px}
+.sub b{color:var(--lime2);font-weight:600}
+.pill{font-family:var(--mono);font-size:11px;letter-spacing:1.5px;color:var(--lime2);border:1px solid rgba(163,230,53,.35);padding:7px 14px;border-radius:999px;background:rgba(163,230,53,.07);white-space:nowrap}
+.pill .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--lime);margin-right:8px;box-shadow:0 0 8px var(--lime);animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+#progress{height:3px;border-radius:3px;background:rgba(120,145,190,.14);margin:20px 0 22px;overflow:hidden}
+#progressFill{display:block;height:100%;width:0%;background:var(--grad);border-radius:3px;box-shadow:0 0 10px rgba(163,230,53,.55)}
+
+#stepper{padding:2px 2px 0;margin-bottom:16px}
+.gtitle{font-family:var(--mono);font-size:10px;letter-spacing:1.8px;color:var(--lime2);margin-bottom:9px}
+.gsteps{display:flex;align-items:flex-start}
+.step{flex:none;width:56px;display:flex;flex-direction:column;align-items:center;gap:7px}
+.step .c{width:31px;height:31px;border-radius:50%;border:1.5px solid var(--line2);background:var(--panel2);color:var(--dim);font-family:var(--mono);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;transition:all .4s}
+.step .l{font-size:11px;color:var(--dim2);transition:color .4s}
+.step.active .c{border-color:transparent;background:linear-gradient(var(--panel2),var(--panel2)) padding-box,var(--grad) border-box;color:#fff;box-shadow:0 0 16px rgba(163,230,53,.45);animation:stepPulse 1.6s infinite}
+.step.active .l{color:#fff}
+@keyframes stepPulse{0%,100%{box-shadow:0 0 10px rgba(163,230,53,.3)}50%{box-shadow:0 0 22px rgba(52,211,153,.6)}}
+.step.done .c{border-color:rgba(52,211,153,.55);color:var(--green)}
+.step.done .l{color:var(--green)}
+.mini-edge{flex:1;min-width:10px;height:2px;background:var(--line);margin-top:15px;border-radius:2px;overflow:hidden}
+.mini-edge i{display:block;height:100%;width:0%;background:var(--grad);border-radius:2px}
+
+#stageBanner{display:flex;align-items:center;gap:14px;margin:0 0 18px;padding:13px 18px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(90deg,rgba(163,230,53,.06),rgba(52,211,153,.05) 60%,transparent)}
+#sbDot{width:10px;height:10px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(163,230,53,.8);flex:none;animation:corePulse 2s infinite}
+#stageBanner b{font-size:15px;font-weight:800;letter-spacing:.5px}
+#stageBanner span{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+
+#main{display:grid;grid-template-columns:1fr 1.12fr;gap:20px;align-items:stretch}
+.panel-head{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);padding:12px 16px;border-bottom:1px solid var(--line)}
+.ph-dot{width:8px;height:8px;border-radius:50%;background:var(--lime);box-shadow:0 0 8px var(--lime)}
+.ph-dot.v{background:var(--violet);box-shadow:0 0 8px var(--violet)}
+#streamWrap,#stageWrap{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 44px rgba(2,6,14,.5)}
+#stream{flex:1;min-height:520px;max-height:520px;overflow-y:auto;padding:14px 17px;font-size:13px;line-height:2;scrollbar-width:thin;scrollbar-color:#233150 transparent}
+#stream::-webkit-scrollbar{width:8px}
+#stream::-webkit-scrollbar-thumb{background:#233150;border-radius:8px}
+.st-line{white-space:pre-wrap;word-break:break-all}
+.st-line.typing::after{content:"▊";color:var(--lime);animation:blink .8s infinite;margin-left:1px}
+.tag{display:inline-block;font-family:var(--mono);font-size:9.5px;font-weight:700;border-radius:5px;padding:1.5px 7px;margin-right:8px;letter-spacing:.8px;vertical-align:1.5px}
+.tag.ph{background:rgba(167,139,250,.18);color:#c4b5fd}
+.tag.th{background:rgba(125,211,252,.13);color:#7dd3fc}
+.tag.call{background:rgba(56,189,248,.16);color:#7dd3fc}
+.tag.human{background:rgba(163,230,53,.15);color:#bef264}
+.tag.gate{background:rgba(251,191,36,.15);color:#fbbf24}
+.tag.blk{background:rgba(248,113,113,.16);color:#f87171}
+.tag.grn{background:rgba(52,211,153,.14);color:#34d399}
+.st-th{color:#c9d6ea}
+.st-act{color:#8fd6ff;font-family:var(--mono);font-size:12.3px}
+.st-ok{color:#4ade9e}
+.st-dim{color:#74849f;font-family:var(--mono);font-size:12.3px}
+.st-cmd{color:#8fd6ff;font-family:var(--mono);font-size:12.3px}
+.st-blk{color:#fb8a8a;font-family:var(--mono);font-size:12.3px}
+.st-apr{color:#fcd34d;font-family:var(--mono);font-size:12.3px}
+.st-lime{color:#bef264;font-family:var(--mono);font-size:12.3px}
+
+.cards{position:relative;flex:1;min-height:520px}
+.card{position:absolute;inset:0;padding:16px 20px;opacity:0;transform:translateY(12px) scale(.985);transition:opacity .45s ease,transform .45s ease;pointer-events:none}
+.card.show{opacity:1;transform:none;pointer-events:auto}
+.card-h{font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);margin-bottom:13px;display:flex;align-items:center;gap:8px}
+.card-h::before{content:"";width:14px;height:2px;background:var(--grad);border-radius:2px}
+
+/* H1 权限光谱 */
+.spec-row{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8.5px 13px;margin-bottom:7.5px;opacity:0;transform:translateX(-8px)}
+.spec-row .spk{flex:none;width:128px;font-family:var(--mono);font-size:10.8px;font-weight:700}
+.spec-row:nth-child(1) .spk{color:#5eead4}
+.spec-row:nth-child(2) .spk{color:var(--cyan2)}
+.spec-row:nth-child(3) .spk{color:#c4b5fd}
+.spec-row:nth-child(4) .spk{color:var(--red)}
+.spec-row .spv{flex:1;font-size:11.8px;color:var(--dim)}
+.spec-row .spl{flex:none;font-family:var(--mono);font-size:9.5px;border-radius:6px;padding:2.5px 8px;border:1px solid var(--line2);color:var(--dim2)}
+.spec-row.hot{border-color:rgba(163,230,53,.45)}
+.spec-row.hot .spl{color:var(--lime2);border-color:rgba(163,230,53,.5)}
+.spec-note{margin-top:10px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--dim);border:1px dashed var(--line2);border-radius:11px;padding:9px;opacity:0}
+.spec-note b{color:var(--lime2)}
+
+/* H2 Plan Mode */
+.plan-box{background:var(--panel2);border:1px solid rgba(163,230,53,.35);border-radius:11px;padding:11px 14px;margin-bottom:10px;opacity:0}
+.plan-box .pb-t{font-family:var(--mono);font-size:11px;color:var(--lime2);margin-bottom:7px;letter-spacing:1px}
+.plan-step{display:flex;gap:9px;font-size:12.2px;line-height:1.7;opacity:0;transform:translateX(-8px)}
+.plan-step i{font-style:normal;color:var(--lime2);font-family:var(--mono);font-size:10.5px;flex:none;width:22px}
+.gate-row{display:flex;align-items:center;gap:12px;border-radius:11px;padding:10.5px 14px;margin-top:9px;border:1px solid var(--line);background:var(--panel2);opacity:0;transform:translateX(-10px)}
+.gate-row .gt{flex:1;font-size:12.6px}
+.gate-row .gt span{display:block;font-family:var(--mono);font-size:10.3px;color:var(--dim2);margin-top:3px}
+.gate-row .gs{flex:none;font-family:var(--mono);font-size:11px;font-weight:800;border-radius:8px;padding:5px 11px;opacity:0;transform:scale(1.3) rotate(-6deg)}
+.gate-row.yes{border-color:rgba(163,230,53,.45)}
+.gate-row.yes .gs{color:var(--lime2);border:2px solid var(--lime)}
+
+/* H3 审批分级 */
+.apr-row{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8.5px 13px;margin-bottom:7.5px;opacity:0;transform:translateX(-8px)}
+.apr-row .ak{flex:none;width:150px;font-family:var(--mono);font-size:11px;color:var(--cyan2)}
+.apr-row .av{flex:1;font-size:11.6px;color:var(--dim)}
+.apr-row .al{flex:none;font-family:var(--mono);font-size:9.8px;font-weight:700;border-radius:6px;padding:3px 9px}
+.apr-row.auto .al{color:var(--green);border:1px solid rgba(52,211,153,.4)}
+.apr-row.ask .al{color:var(--amber);border:1px solid rgba(251,191,36,.45)}
+.apr-row.never .al{color:var(--red);border:1px solid rgba(248,113,113,.5)}
+
+/* H4 打断转向 */
+.steer-tl{position:relative;padding-left:18px;border-left:2px solid var(--line2);margin-left:6px}
+.steer-row{position:relative;margin-bottom:10px;opacity:0;transform:translateX(-8px)}
+.steer-row::before{content:"";position:absolute;left:-23px;top:7px;width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.steer-row.human::before{background:var(--lime);box-shadow:0 0 8px var(--lime)}
+.steer-row .stk{font-family:var(--mono);font-size:9.5px;color:var(--dim2);letter-spacing:1px;margin-bottom:3px}
+.steer-row.human .stk{color:var(--lime2)}
+.steer-row .stv{font-size:12.3px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8px 12px;line-height:1.55}
+.steer-row .stv span{display:block;font-family:var(--mono);font-size:10px;color:var(--dim2);margin-top:2px}
+
+/* H5 检查点回滚 */
+.ck-row{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8.5px 13px;margin-bottom:8px;opacity:0;transform:translateX(-8px)}
+.ck-row .ck{flex:none;width:26px;height:26px;border-radius:8px;background:rgba(56,189,248,.1);color:var(--cyan2);border:1px solid rgba(56,189,248,.4);font-family:var(--mono);font-size:10px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.ck-row .ct2{flex:1;font-size:12.2px}
+.ck-row .ct2 span{display:block;font-family:var(--mono);font-size:9.8px;color:var(--dim2);margin-top:2px}
+.ck-row .cs2{flex:none;font-family:var(--mono);font-size:9.8px;color:var(--green)}
+.ck-row.bad .ck{background:rgba(248,113,113,.1);color:var(--red);border-color:rgba(248,113,113,.4)}
+.rewind-banner{margin-top:10px;text-align:center;font-family:var(--mono);font-size:12px;font-weight:800;color:var(--lime2);border:1px dashed rgba(163,230,53,.5);border-radius:11px;padding:10.5px;opacity:0}
+
+/* H6 主动求助 */
+.esc-row{display:flex;align-items:flex-start;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 13px;margin-bottom:8px;opacity:0;transform:translateX(-8px)}
+.esc-row .ek{flex:none;font-family:var(--mono);font-size:9.5px;font-weight:800;border-radius:6px;padding:3px 8px;margin-top:1px}
+.esc-row.q .ek{color:var(--amber);border:1px solid rgba(251,191,36,.4);background:rgba(251,191,36,.06)}
+.esc-row.a .ek{color:var(--lime2);border:1px solid rgba(163,230,53,.4);background:rgba(163,230,53,.06)}
+.esc-row .et{flex:1;font-size:12.3px;line-height:1.5}
+.esc-row .et span{display:block;font-family:var(--mono);font-size:10px;color:var(--dim2);margin-top:2px}
+.esc-note{margin-top:10px;text-align:center;font-family:var(--mono);font-size:11px;color:var(--dim);border:1px dashed var(--line2);border-radius:11px;padding:9px;opacity:0}
+.esc-note b{color:var(--amber)}
+
+/* H7 信任校准 */
+.trust-bar{margin-bottom:11px;opacity:0}
+.trust-bar .tb-top{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10.5px;color:var(--dim);margin-bottom:6px}
+.tb-track{height:14px;border-radius:9px;background:linear-gradient(90deg,rgba(248,113,113,.25),rgba(163,230,53,.3) 50%,rgba(251,191,36,.3));position:relative}
+.tb-cursor{position:absolute;top:-4px;width:4px;height:22px;border-radius:3px;background:#fff;box-shadow:0 0 10px rgba(255,255,255,.8);left:50%}
+.tb-zone{position:absolute;top:20px;font-family:var(--mono);font-size:9px;color:var(--dim2)}
+.trust-row{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8.5px 13px;margin-bottom:7.5px;opacity:0;transform:translateX(-8px)}
+.trust-row .tk{flex:none;width:110px;font-size:12px;font-weight:700}
+.trust-row .tk.bad{color:var(--red)}
+.trust-row .tk.good{color:var(--lime2)}
+.trust-row .tv{flex:1;font-size:11.8px;color:var(--dim)}
+
+/* H8 分工交付 */
+.role2{display:flex;gap:9px;margin-bottom:12px}
+.role-card{flex:1;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:11px 13px;opacity:0;transform:translateY(8px)}
+.role-card .rc-t{font-family:var(--mono);font-size:11px;font-weight:800;letter-spacing:1px;margin-bottom:7px}
+.role-card.human .rc-t{color:var(--lime2)}
+.role-card.agent .rc-t{color:var(--cyan2)}
+.role-card li{font-size:11.8px;color:var(--dim);line-height:1.8;list-style:none;padding-left:14px;position:relative}
+.role-card li::before{content:"▸";position:absolute;left:0;color:var(--dim2)}
+.dsum{display:flex;gap:9px;margin-top:4px}
+.dstat{flex:1;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 4px;opacity:0;transform:translateY(8px)}
+.dstat b{display:block;font-size:16px;font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.dstat span{font-size:10.5px;color:var(--dim2);font-family:var(--mono)}
+.delivered{margin-top:12px;text-align:center;border:1px solid rgba(52,211,153,.4);background:rgba(52,211,153,.08);border-radius:12px;padding:12px;opacity:0;transform:scale(.95)}
+.delivered b{font-size:15px;color:var(--green)}
+.delivered span{display:block;font-family:var(--mono);font-size:10.6px;color:var(--dim);margin-top:4px}
+
+#controls{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:20px;padding:13px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(14,20,33,.75)}
+.c-left{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--dim)}
+.aorb{width:9px;height:9px;border-radius:50%;background:var(--lime);box-shadow:0 0 10px var(--lime);animation:blink 1.2s infinite}
+.aorb.done{background:var(--green);box-shadow:0 0 10px var(--green);animation:none}
+.c-right{display:flex;gap:10px}
+button{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--txt);background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:9px 17px;cursor:pointer;transition:all .25s;letter-spacing:.3px}
+button:hover{border-color:var(--lime);color:#fff;box-shadow:0 0 14px rgba(163,230,53,.25)}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
+.cf{position:absolute;top:-14px;width:8px;height:12px;border-radius:2px;opacity:.95}
+
+@media (max-width:960px){
+  #main{grid-template-columns:1fr}
+  .step{width:42px}
+  .step .l{font-size:10px}
+  #stream,.cards{min-height:380px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header id="headerInner">
+    <div class="brand">
+      <div id="orb"><i></i><i></i><i></i><div class="core"></div></div>
+      <div>
+        <h1>Coding Agent <em>·</em> 人机协作模式</h1>
+        <div class="sub">最好的结果不来自“全托管”，而来自<b>人在回路</b> —— 意图与判断归人，执行与验证归 Agent</div>
+      </div>
+    </div>
+    <span class="pill"><span class="dot"></span>HUMAN IN THE LOOP</span>
+  </header>
+
+  <div id="progress"><i id="progressFill"></i></div>
+
+  <section id="stepper">
+    <div class="gtitle">HITL · 一次重构任务的人机接力</div>
+    <div class="gsteps">
+      <div class="step" id="step1"><div class="c">1</div><div class="l">权限光谱</div></div>
+      <div class="mini-edge" id="me1"><i></i></div>
+      <div class="step" id="step2"><div class="c">2</div><div class="l">计划模式</div></div>
+      <div class="mini-edge" id="me2"><i></i></div>
+      <div class="step" id="step3"><div class="c">3</div><div class="l">审批分级</div></div>
+      <div class="mini-edge" id="me3"><i></i></div>
+      <div class="step" id="step4"><div class="c">4</div><div class="l">打断转向</div></div>
+      <div class="mini-edge" id="me4"><i></i></div>
+      <div class="step" id="step5"><div class="c">5</div><div class="l">检查点</div></div>
+      <div class="mini-edge" id="me5"><i></i></div>
+      <div class="step" id="step6"><div class="c">6</div><div class="l">主动求助</div></div>
+      <div class="mini-edge" id="me6"><i></i></div>
+      <div class="step" id="step7"><div class="c">7</div><div class="l">信任校准</div></div>
+      <div class="mini-edge" id="me7"><i></i></div>
+      <div class="step" id="step8"><div class="c">8</div><div class="l">分工交付</div></div>
+    </div>
+  </section>
+
+  <div id="stageBanner">
+    <div id="sbDot"></div>
+    <div><b id="sbName">协作就绪</b><span id="sbDesc">等待重构任务…</span></div>
+  </div>
+
+  <main id="main">
+    <section id="streamWrap">
+      <div class="panel-head"><span class="ph-dot"></span>人机接力流 · COLLAB TRACE</div>
+      <div id="stream"></div>
+    </section>
+
+    <section id="stageWrap">
+      <div class="panel-head"><span class="ph-dot v"></span>协作机制 · HOW WE PAIR</div>
+      <div class="cards">
+
+        <!-- H1 权限光谱 -->
+        <div class="card" id="h1">
+          <div class="card-h">权限光谱 · 你打算放多少权？</div>
+          <div class="spec-row"><span class="spk">每步确认</span><div class="spv">每个动作都要人点头 · 最安全也最慢</div><span class="spl">新手区</span></div>
+          <div class="spec-row hot"><span class="spk">计划模式</span><div class="spv">先出计划人批准 · 执行自动 · 本次选择</div><span class="spl">✓ 推荐</span></div>
+          <div class="spec-row"><span class="spk">接受编辑</span><div class="spv">改文件自动 · 危险命令仍需批准</div><span class="spl">熟手区</span></div>
+          <div class="spec-row"><span class="spk">完全托管</span><div class="spv">一切自动 · 出事的唯一预告就是事故本身</div><span class="spl">⚠ 慎入</span></div>
+          <div class="spec-note">放权不是信仰问题，是<b>风险定价</b>问题 · 不可逆操作越多，档位越要往回拨</div>
+        </div>
+
+        <!-- H2 计划模式 -->
+        <div class="card" id="h2">
+          <div class="card-h">计划模式 · 先对齐意图，再动手</div>
+          <div class="plan-box">
+            <div class="pb-t">▸ 重构计划（Agent 只读探索后产出 · 尚未动一行代码）</div>
+            <div class="plan-step"><i>1.</i><div>抽取 user/service.js 中 3 个臃肿方法</div></div>
+            <div class="plan-step"><i>2.</i><div>新建 user/validators.js 承接校验逻辑</div></div>
+            <div class="plan-step"><i>3.</i><div>保持公开 API 不变 · 全程跑回归测试</div></div>
+          </div>
+          <div class="gate-row yes">
+            <div class="gt">人类审批计划<span>改第 2 点：validators 按领域再拆两个文件 · 其余同意</span></div>
+            <div class="gs">✓ 已批准（带修改）</div>
+          </div>
+          <div class="gate-row yes">
+            <div class="gt">Agent 收到修订后的计划<span>意图已对齐 · 进入自动执行</span></div>
+            <div class="gs">→ 执行中</div>
+          </div>
+        </div>
+
+        <!-- H3 审批分级 -->
+        <div class="card" id="h3">
+          <div class="card-h">审批分级 · 不是每个动作都配叫人</div>
+          <div class="apr-row auto"><span class="ak">读文件 / 搜索 / 列目录</span><div class="av">只读操作 · 零风险</div><span class="al">自动</span></div>
+          <div class="apr-row auto"><span class="ak">编辑项目内文件</span><div class="av">有 git 兜底 · 可回滚</div><span class="al">自动</span></div>
+          <div class="apr-row ask"><span class="ak">安装依赖 / 跑迁移脚本</span><div class="av">有副作用 · 需人点头</div><span class="al">需批准</span></div>
+          <div class="apr-row ask"><span class="ak">git push / 发版</span><div class="av">影响仓库与他人</div><span class="al">需批准</span></div>
+          <div class="apr-row never"><span class="ak">rm -rf / force push 主分支</span><div class="av">不可逆 · 不给选项就是最好的选项</div><span class="al">硬拦截</span></div>
+          <div class="spec-note">分级不是偷懒 —— 把宝贵的注意力留给<b>真正不可逆</b>的决策</div>
+        </div>
+
+        <!-- H4 打断转向 -->
+        <div class="card" id="h4">
+          <div class="card-h">打断与转向 · 执行中随时可以喊停</div>
+          <div class="steer-tl">
+            <div class="steer-row"><div class="stk">AGENT · 执行中</div><div class="stv">正在拆分 validators.js…<span>进度 2/3</span></div></div>
+            <div class="steer-row human"><div class="stk">HUMAN · 打断 ✋</div><div class="stv">「停 —— 日期校验别拆，产品下周要改规则」<span>上下文完整保留 · 无需从头再来</span></div></div>
+            <div class="steer-row"><div class="stk">AGENT · 转向</div><div class="stv">收到 · 日期校验留在原处，其余继续<span>计划已就地修订</span></div></div>
+          </div>
+          <div class="spec-note">好的 agent 像好的副驾：<b>随时接管方向盘，而不需要靠边停车重启</b></div>
+        </div>
+
+        <!-- H5 检查点回滚 -->
+        <div class="card" id="h5">
+          <div class="card-h">检查点 · 每一步都有后悔药</div>
+          <div class="ck-row"><span class="ck">✓</span><div class="ct2">checkpoint 1 · 计划获批<span>工作区快照 · 测试基线 42/42</span></div><span class="cs2">已保存</span></div>
+          <div class="ck-row"><span class="ck">✓</span><div class="ct2">checkpoint 2 · 方法抽取完成<span>测试 42/42 · 行为未变</span></div><span class="cs2">已保存</span></div>
+          <div class="ck-row bad"><span class="ck">✗</span><div class="ct2">checkpoint 3 · 拆分 validators<span>测试 39/42 · 引入回归 ⚠</span></div><span class="cs2">失败</span></div>
+          <div class="rewind-banner">↩ rewind to checkpoint 2 —— 一键回到上个绿灯状态，重来</div>
+          <div class="spec-note">敢让 agent 放手干的底气，<b>一半来自验证，一半来自能回滚</b></div>
+        </div>
+
+        <!-- H6 主动求助 -->
+        <div class="card" id="h6">
+          <div class="card-h">委托升级 · 好的 Agent 会问，而不是猜</div>
+          <div class="esc-row q"><span class="ek">求助</span><div class="et">旧接口有 3 个调用方无测试覆盖<span>重构它们可能破坏线上行为 · 超出我的把握</span></div></div>
+          <div class="esc-row a"><span class="ek">人类</span><div class="et">「其中 billing 那个保留原样，其余照计划」<span>领域知识注入 · 风险被定价</span></div></div>
+          <div class="esc-row q"><span class="ek">求助</span><div class="et">发现表结构缺少 updated_at 字段<span>需要迁移数据库 · 是否继续？</span></div></div>
+          <div class="esc-note">不求助的 agent 只有两条路：<b>猜对（运气）或猜错（事故）</b> · 求助是能力，不是示弱</div>
+        </div>
+
+        <!-- H7 信任校准 -->
+        <div class="card" id="h7">
+          <div class="card-h">信任校准 · 两个极端都失败</div>
+          <div class="trust-bar">
+            <div class="tb-top"><span>过度干预</span><span>校准点 · 随验证移动</span><span>过度自动化</span></div>
+            <div class="tb-track"><div class="tb-cursor" id="trustCursor"></div></div>
+          </div>
+          <div class="trust-row"><span class="tk bad">✗ 过度干预</span><div class="tv">逐行盯着改 · 人成了瓶颈，agent 成了打字员</div></div>
+          <div class="trust-row"><span class="tk bad">✗ 过度自动化</span><div class="tv">全托管跑批 · 直到线上事故才发现方向早已跑偏</div></div>
+          <div class="trust-row"><span class="tk good">✓ 校准点</span><div class="tv">验证越充分放权越多 · 风险越不可逆档位越保守</div></div>
+          <div class="spec-note">信任不是预设值 —— 是<b>用一次次验证结果持续更新</b>的后验概率（呼应 EP04）</div>
+        </div>
+
+        <!-- H8 分工交付 -->
+        <div class="card" id="h8">
+          <div class="card-h">最佳分工 · 各归其位</div>
+          <div class="role2">
+            <div class="role-card human"><div class="rc-t">🧭 HUMAN 负责</div>
+              <li>意图：要什么、不要什么</li>
+              <li>判断：方案取舍与风险定价</li>
+              <li>领域：测试覆盖不到的知识</li>
+            </div>
+            <div class="role-card agent"><div class="rc-t">⚙ AGENT 负责</div>
+              <li>执行：搜索、编辑、跑命令</li>
+              <li>验证：测试、构建、自查</li>
+              <li>记忆：进度、约定、上下文</li>
+            </div>
+          </div>
+          <div class="dsum">
+            <div class="dstat"><b>4 档</b><span>权限光谱</span></div>
+            <div class="dstat"><b>3 级</b><span>审批分级</span></div>
+            <div class="dstat"><b>1 次</b><span>打断转向</span></div>
+            <div class="dstat"><b>0</b><span>不可逆事故</span></div>
+          </div>
+          <div class="delivered"><b>重构交付 · 人机各归其位</b><span>放权 → 对齐 → 分级 → 打断 → 回滚 → 求助 → 校准 → 分工</span></div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <footer id="controls">
+    <div class="c-left"><span class="aorb" id="agentDot"></span><span id="agentState">人机协作中…</span></div>
+    <div class="c-right">
+      <button id="btnPlay">❚❚ 暂停</button>
+      <button id="btnReplay">↻ 重播</button>
+      <button id="btnSpeed">速度 1.0×</button>
+    </div>
+  </footer>
+</div>
+
+<div id="confetti"></div>
+<script src="gsap.min.js"></script>
+<script>
+/* ================= 基础 ================= */
+const $  = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const stream = $("#stream");
+let currentCard = null;
+
+function scrollStream(){ stream.scrollTop = stream.scrollHeight; }
+function addLine(spec){
+  const el = document.createElement("div");
+  el.className = "st-line " + (spec.c || "");
+  stream.appendChild(el);
+  scrollStream();
+  return el;
+}
+function typeScene(tl, lines, gap){
+  gap = gap === undefined ? 0.09 : gap;
+  lines.forEach(spec => {
+    tl.call(() => {
+      spec._el = addLine(spec);
+      if (!spec.instant) spec._el.classList.add("typing");
+    });
+    if (spec.instant){
+      tl.call(() => { if (spec.h) spec._el.innerHTML = spec.h; else spec._el.textContent = spec.t; });
+    } else {
+      const proxy = { i: 0 }, len = spec.t.length, spd = spec.spd || 0.016;
+      tl.to(proxy, {
+        i: len, duration: Math.max(0.12, len * spd), ease: "none",
+        onUpdate(){ spec._el.textContent = spec.t.slice(0, Math.round(proxy.i)); scrollStream(); },
+        onComplete(){ if (spec.h) spec._el.innerHTML = spec.h; spec._el.classList.remove("typing"); }
+      });
+    }
+    tl.to({}, { duration: spec.pause !== undefined ? spec.pause : gap });
+  });
+}
+
+/* 行构造器 */
+const PH   = (s, p) => ({ t: "◆ " + s, h: '<span class="tag ph">' + s + '</span>', c: "", spd: 0.02, pause: p === undefined ? 0.18 : p });
+const TH   = (s, p) => ({ t: "思考 ▸ " + s, h: '<span class="tag th">思考</span>' + s, c: "st-th", spd: 0.013, pause: p });
+const CALL = (s, p) => ({ t: "执行 ▸ " + s, h: '<span class="tag call">执行</span>' + s, c: "st-act", spd: 0.014, pause: p });
+const HUM  = (s, p) => ({ t: "人类 ▸ " + s, h: '<span class="tag human">人类</span>' + s, c: "st-lime", spd: 0.014, pause: p });
+const GATE = (s, p) => ({ t: "审批 ▸ " + s, h: '<span class="tag gate">审批</span>' + s, c: "st-apr", spd: 0.014, pause: p });
+const RES  = (s, p) => ({ t: "✓ " + s, c: "st-ok", spd: 0.014, pause: p === undefined ? 0.22 : p });
+const BLK  = (s, p) => ({ t: "✗ " + s, c: "st-blk", spd: 0.014, pause: p === undefined ? 0.22 : p });
+
+function showCard(id){
+  if (currentCard) currentCard.classList.remove("show");
+  const c = $("#" + id);
+  c.classList.add("show");
+  currentCard = c;
+}
+function setBanner(name, desc){
+  $("#sbName").textContent = name;
+  $("#sbDesc").textContent = desc;
+}
+function setStep(i, st){
+  const s = $("#step" + i);
+  s.classList.remove("active", "done");
+  if (st) s.classList.add(st);
+}
+function lightMini(i){
+  gsap.fromTo("#me" + i + " i", { width: "0%" }, { width: "100%", duration: 0.4, ease: "power1.inOut" });
+}
+function shake(sel){
+  gsap.fromTo(sel, { x: 0 }, { x: -5, duration: 0.05, repeat: 5, yoyo: true, clearProps: "x" });
+}
+
+/* ================= 重置 ================= */
+function resetAll(){
+  stream.innerHTML = "";
+  if (currentCard){ currentCard.classList.remove("show"); currentCard = null; }
+  for (let i = 1; i <= 8; i++) setStep(i, null);
+  $$(".mini-edge i").forEach(f => gsap.set(f, { width: "0%" }));
+  gsap.set(".spec-note, .plan-box, .rewind-banner, .esc-note, .trust-bar", { opacity: 0 });
+  gsap.set(".spec-row, .apr-row, .steer-row, .ck-row, .esc-row, .trust-row", { opacity: 0, x: -8 });
+  gsap.set(".plan-step", { opacity: 0, x: -8 });
+  gsap.set(".gate-row", { opacity: 0, x: -10 });
+  gsap.set(".gate-row .gs", { opacity: 0, scale: 1.3, rotate: -6 });
+  gsap.set("#trustCursor", { left: "50%" });
+  gsap.set(".role-card", { opacity: 0, y: 8 });
+  gsap.set(".dstat", { opacity: 0, y: 8 });
+  gsap.set(".delivered", { opacity: 0, scale: 0.95 });
+  $("#orb").classList.remove("success");
+  $("#agentDot").classList.remove("done");
+  $("#agentState").textContent = "人机协作中…";
+  setBanner("协作就绪", "等待重构任务…");
+  $("#confetti").innerHTML = "";
+}
+
+/* ================= 彩带 ================= */
+function confettiBurst(){
+  const box = $("#confetti");
+  const colors = ["#a3e635","#34d399","#38bdf8","#fbbf24","#bef264","#a78bfa"];
+  for (let i = 0; i < 56; i++){
+    const p = document.createElement("i");
+    p.className = "cf";
+    p.style.left = (10 + Math.random() * 80) + "%";
+    p.style.background = colors[i % colors.length];
+    p.style.width = (5 + Math.random() * 6) + "px";
+    p.style.height = (8 + Math.random() * 8) + "px";
+    box.appendChild(p);
+    gsap.fromTo(p,
+      { y: -20, rotation: 0, opacity: 1 },
+      { y: window.innerHeight * (0.5 + Math.random() * 0.5),
+        x: (Math.random() - 0.5) * 260,
+        rotation: (Math.random() - 0.5) * 720,
+        opacity: 0, duration: 2.2 + Math.random() * 1.2,
+        ease: "power1.in", delay: Math.random() * 0.45,
+        onComplete: () => p.remove() });
+  }
+}
+
+/* ================= 主时间轴 ================= */
+const tl = gsap.timeline({
+  defaults: { ease: "power2.out" },
+  onUpdate(){ $("#progressFill").style.width = (tl.progress() * 100).toFixed(2) + "%"; },
+  onComplete(){
+    $("#agentDot").classList.add("done");
+    $("#agentState").textContent = "人机各归其位 · 重构交付";
+    $("#btnPlay").textContent = "▶ 播放";
+  }
+});
+
+/* ---------- 开场 ---------- */
+tl.call(resetAll);
+tl.from("#headerInner", { y: -16, opacity: 0, duration: 0.6 });
+tl.from("#stepper .step", { y: 14, opacity: 0, duration: 0.4, stagger: 0.05 }, "-=0.2");
+tl.from(["#stageBanner", "#main", "#controls"], { y: 16, opacity: 0, duration: 0.5, stagger: 0.1 }, "-=0.3");
+typeScene(tl, [
+  { t: '$ agent "重构 user 模块：拆分臃肿服务，保持 API 不变"', c: "st-cmd", spd: 0.02 },
+  { t: "人机协作模式 · 请选择放权档位", c: "st-dim", spd: 0.013, pause: 0.4 }
+]);
+
+/* ---------- 1. 权限光谱 ---------- */
+tl.call(() => { setBanner("01 · 权限光谱", "放权不是信仰问题，是风险定价问题"); setStep(1, "active"); });
+tl.call(() => showCard("h1"));
+typeScene(tl, [
+  PH("MECHANISM · 权限光谱"),
+  TH("这次任务要改核心模块 · 选哪一档？", 0.1)
+]);
+tl.to("#h1 .spec-row", { opacity: 1, x: 0, duration: 0.3, stagger: 0.16 }, "+=0.1");
+typeScene(tl, [
+  HUM("选择「计划模式」：先对齐，再放手", 0.12),
+  RES("不可逆操作越多，档位越要往回拨", 0.1)
+]);
+tl.to("#h1 .spec-note", { opacity: 1, duration: 0.4 }, "+=0.1");
+tl.call(() => { setStep(1, "done"); lightMini(1); });
+
+/* ---------- 2. 计划模式 ---------- */
+tl.call(() => { setBanner("02 · 计划模式", "先对齐意图，再动手"); setStep(2, "active"); });
+tl.call(() => showCard("h2"));
+typeScene(tl, [
+  PH("MECHANISM · PLAN MODE"),
+  CALL("agent.explore(只读) → 产出重构计划", 0.12)
+]);
+tl.to("#h2 .plan-box", { opacity: 1, duration: 0.4 });
+tl.to("#h2 .plan-step", { opacity: 1, x: 0, duration: 0.3, stagger: 0.18 }, "+=0.15");
+typeScene(tl, [
+  HUM("审阅计划 · 修改第 2 点：validators 再拆两个文件", 0.12),
+  GATE("批准（带修改）→ 意图对齐", 0.1)
+]);
+tl.to("#h2 .gate-row", { opacity: 1, x: 0, duration: 0.4, stagger: 0.25 });
+tl.to("#h2 .gate-row .gs", { opacity: 1, scale: 1, rotate: -6, duration: 0.35, stagger: 0.25, ease: "back.out(2.5)" }, "-=0.3");
+typeScene(tl, [
+  RES("计划获批前不动一行代码 · 获批后自动执行", 0.1),
+  TH("最便宜的返工，是在计划阶段返工", 0.1)
+]);
+tl.call(() => { setStep(2, "done"); lightMini(2); });
+
+/* ---------- 3. 审批分级 ---------- */
+tl.call(() => { setBanner("03 · 审批分级", "把注意力留给真正不可逆的决策"); setStep(3, "active"); });
+tl.call(() => showCard("h3"));
+typeScene(tl, [
+  PH("MECHANISM · 审批分级"),
+  CALL("policy.load(action_risk_matrix)", 0.1)
+]);
+tl.to("#h3 .apr-row", { opacity: 1, x: 0, duration: 0.3, stagger: 0.15 }, "+=0.1");
+typeScene(tl, [
+  CALL("run(db migrate) —— 有副作用 · 弹审批", 0.1),
+  HUM("批准 ✓（影响已读，继续）", 0.1),
+  BLK("force push main —— 硬拦截 · 不给选项就是最好的选项", 0.12)
+]);
+tl.to("#h3 .spec-note", { opacity: 1, duration: 0.4 }, "+=0.1");
+typeScene(tl, [ RES("只读自动 · 可逆自动 · 副作用需批 · 不可逆硬拦", 0.1) ]);
+tl.call(() => { setStep(3, "done"); lightMini(3); });
+
+/* ---------- 4. 打断转向 ---------- */
+tl.call(() => { setBanner("04 · 打断转向", "随时接管方向盘，不用靠边停车"); setStep(4, "active"); });
+tl.call(() => showCard("h4"));
+typeScene(tl, [
+  PH("MECHANISM · STEERING"),
+  CALL("拆分 validators.js · 进度 2/3…", 0.1)
+]);
+tl.to("#h4 .steer-row", { opacity: 1, x: 0, duration: 0.35, stagger: 0.5 }, "+=0.1");
+typeScene(tl, [
+  HUM("✋ 打断：「日期校验别拆，产品下周要改规则」", 0.14),
+  CALL("收到 · 上下文完整保留 · 计划就地修订", 0.1),
+  RES("转向完成 · 无需从头再来", 0.1)
+]);
+tl.to("#h4 .spec-note", { opacity: 1, duration: 0.4 }, "+=0.1");
+typeScene(tl, [ TH("能随时被打断的 agent，才敢让它跑长任务", 0.1) ]);
+tl.call(() => { setStep(4, "done"); lightMini(4); });
+
+/* ---------- 5. 检查点 ---------- */
+tl.call(() => { setBanner("05 · 检查点回滚", "敢放手的底气：一半验证，一半回滚"); setStep(5, "active"); });
+tl.call(() => showCard("h5"));
+typeScene(tl, [
+  PH("MECHANISM · CHECKPOINT"),
+  CALL("autosave: 每个关键节点打快照", 0.1)
+]);
+tl.to("#h5 .ck-row", { opacity: 1, x: 0, duration: 0.32, stagger: 0.25 }, "+=0.1");
+typeScene(tl, [
+  BLK("checkpoint 3 · 测试 39/42 · 引入回归！", 0.12),
+  HUM("rewind to checkpoint 2 ↩", 0.12)
+]);
+tl.to("#h5 .rewind-banner", { opacity: 1, duration: 0.45 });
+tl.call(() => shake("#h5 .rewind-banner"));
+typeScene(tl, [
+  RES("一键回到上个绿灯状态 · 换条路重走", 0.1)
+]);
+tl.to("#h5 .spec-note", { opacity: 1, duration: 0.4 }, "+=0.1");
+tl.call(() => { setStep(5, "done"); lightMini(5); });
+
+/* ---------- 6. 主动求助 ---------- */
+tl.call(() => { setBanner("06 · 委托升级", "会问的 Agent，比会猜的 Agent 值钱"); setStep(6, "active"); });
+tl.call(() => showCard("h6"));
+typeScene(tl, [
+  PH("MECHANISM · ESCALATION"),
+  TH("3 个调用方无测试覆盖 · 超出我的把握…", 0.1)
+]);
+tl.to("#h6 .esc-row", { opacity: 1, x: 0, duration: 0.32, stagger: 0.35 }, "+=0.1");
+typeScene(tl, [
+  HUM("注入领域知识：billing 保留原样，其余照计划", 0.12),
+  CALL("遇到数据库迁移决策 → 再次升级", 0.1),
+  RES("两次求助 · 把两个潜在事故变成两个决策", 0.1)
+]);
+tl.to("#h6 .esc-note", { opacity: 1, duration: 0.4 }, "+=0.1");
+typeScene(tl, [ TH("不求助只有两条路：猜对（运气）或猜错（事故）", 0.1) ]);
+tl.call(() => { setStep(6, "done"); lightMini(6); });
+
+/* ---------- 7. 信任校准 ---------- */
+tl.call(() => { setBanner("07 · 信任校准", "信任是用验证结果持续更新的后验概率"); setStep(7, "active"); });
+tl.call(() => showCard("h7"));
+typeScene(tl, [
+  PH("MECHANISM · 信任校准"),
+  TH("这次任务里：验证全绿 → 下次同类任务多放一档", 0.12)
+]);
+tl.to("#h7 .trust-bar", { opacity: 1, duration: 0.4 });
+tl.to("#trustCursor", { left: "38%", duration: 0.9, ease: "power1.inOut" }, "+=0.2");
+tl.to("#h7 .trust-row", { opacity: 1, x: 0, duration: 0.32, stagger: 0.22 }, "+=0.15");
+tl.to("#trustCursor", { left: "55%", duration: 0.9, ease: "power1.inOut" }, "+=0.1");
+tl.to("#h7 .spec-note", { opacity: 1, duration: 0.4 }, "+=0.2");
+typeScene(tl, [
+  RES("过度干预：人成瓶颈 · 过度自动化：事故成通知", 0.1),
+  RES("校准点随验证结果移动 —— 不是预设，是后验", 0.1)
+]);
+tl.call(() => { setStep(7, "done"); lightMini(7); });
+
+/* ---------- 8. 分工交付 ---------- */
+tl.call(() => { setBanner("08 · 分工交付", "意图与判断归人，执行与验证归 Agent"); setStep(8, "active"); });
+tl.call(() => showCard("h8"));
+typeScene(tl, [
+  PH("RESULT · 最佳分工"),
+  CALL("git diff --stat → 重构完成 · 测试 42/42 ✓", 0.12)
+]);
+tl.to("#h8 .role-card", { opacity: 1, y: 0, duration: 0.4, stagger: 0.2 }, "+=0.1");
+tl.to("#h8 .dstat", { opacity: 1, y: 0, duration: 0.4, stagger: 0.12 }, "+=0.25");
+tl.to("#h8 .delivered", { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, "+=0.25");
+tl.call(confettiBurst);
+typeScene(tl, [
+  RES("42/42 全绿 · 0 不可逆事故 · 1 次关键转向被尊重", 0.12),
+  RES("人是船长，Agent 是引擎 —— 各归其位，船才走得远", 0.12),
+  { t: "最好的协作：人类负责「要不要」，Agent 负责「怎么做」", c: "st-dim", spd: 0.015, pause: 0.1 }
+]);
+tl.call(() => { setStep(8, "done"); $("#orb").classList.add("success"); });
+
+/* ================= 控制 ================= */
+let speedIdx = 0;
+const speeds = [1, 1.5, 2];
+$("#btnPlay").addEventListener("click", () => {
+  if (tl.progress() === 1){ resetAll(); tl.restart(); return; }
+  if (tl.paused()){ tl.play(); $("#btnPlay").textContent = "❚❚ 暂停"; }
+  else { tl.pause(); $("#btnPlay").textContent = "▶ 播放"; }
+});
+$("#btnReplay").addEventListener("click", () => {
+  resetAll(); tl.restart(); $("#btnPlay").textContent = "❚❚ 暂停";
+});
+$("#btnSpeed").addEventListener("click", () => {
+  speedIdx = (speedIdx + 1) % speeds.length;
+  tl.timeScale(speeds[speedIdx]);
+  $("#btnSpeed").textContent = "速度 " + speeds[speedIdx].toFixed(1) + "×";
+});
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && (e.target === document.body || e.target === document.documentElement)){
+    e.preventDefault(); $("#btnPlay").click();
+  }
+});
+
+/* 调试：#t=秒 可直接定位到某一时刻查看 */
+const dbg = location.hash.match(/t=([\d.]+)/);
+if (dbg){
+  const st = document.createElement("style");
+  st.textContent = "*{transition:none !important}";
+  document.head.appendChild(st);
+  gsap.ticker.lagSmoothing(0);
+  tl.seek(parseFloat(dbg[1]), false);
+  tl.pause();
+  $("#btnPlay").textContent = "▶ 播放";
+}
+</script>
+</body>
+</html>

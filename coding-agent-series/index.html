@@ -1,0 +1,227 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coding Agent 工作原理 · 系列动画</title>
+<meta name="description" content="十一集交互动画，拆解 Coding Agent 从需求到交付的完整旅程：洞察、规划、工具调用、结果验证、迭代优化、Superpowers 技能、Agent Team 协作、上下文工程、代码检索、人机协作与规约驱动开发。左侧目录即点即播。">
+<style>
+:root{
+  --bg:#070b12; --panel:#0d1320; --panel2:#0a101b;
+  --line:#1b2540; --line2:#273556;
+  --txt:#dbe4f2; --dim:#7e8ca6; --dim2:#566480;
+  --cyan:#38bdf8; --cyan2:#7dd3fc; --violet:#a78bfa; --green:#34d399;
+  --grad:linear-gradient(120deg,#38bdf8,#818cf8 55%,#c084fc);
+  --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%}
+body{
+  background:var(--bg); color:var(--txt); font-family:var(--sans); overflow:hidden;
+  background-image:
+    radial-gradient(1100px 560px at 78% -18%, rgba(99,140,248,.12), transparent 62%),
+    radial-gradient(760px 480px at -8% 108%, rgba(45,212,191,.07), transparent 60%),
+    linear-gradient(rgba(125,160,220,.04) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125,160,220,.04) 1px, transparent 1px);
+  background-size:auto,auto,46px 46px,46px 46px;
+}
+#app{display:flex;height:100vh}
+
+#side{
+  flex:none;width:288px;height:100%;display:flex;flex-direction:column;
+  background:rgba(10,15,25,.72);backdrop-filter:blur(14px);
+  border-right:1px solid var(--line);position:relative;z-index:5;
+}
+.side-brand{display:flex;align-items:center;gap:12px;padding:20px 20px 14px}
+#orb{position:relative;width:34px;height:34px;flex:none}
+#orb .core{position:absolute;inset:8px;border-radius:50%;background:var(--grad);box-shadow:0 0 14px rgba(99,140,248,.75);animation:corePulse 2.6s ease-in-out infinite}
+#orb i{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgba(125,211,252,.55);animation:ping 2.6s cubic-bezier(0,.6,.4,1) infinite}
+#orb i:nth-child(2){animation-delay:1.3s}
+@keyframes ping{0%{transform:scale(.55);opacity:.9}80%,100%{transform:scale(1.35);opacity:0}}
+@keyframes corePulse{0%,100%{transform:scale(1)}50%{transform:scale(.82)}}
+.side-brand .bt{font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);line-height:1.6}
+.side-brand .bt b{display:block;font-size:12.5px;letter-spacing:2px;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.side-sub{padding:0 20px 14px;font-family:var(--mono);font-size:10px;letter-spacing:1.2px;color:var(--dim2);border-bottom:1px solid var(--line)}
+
+#nav{flex:1;overflow-y:auto;padding:14px 12px;scrollbar-width:thin;scrollbar-color:#223050 transparent}
+#nav::-webkit-scrollbar{width:7px}
+#nav::-webkit-scrollbar-thumb{background:#223050;border-radius:7px}
+.nav-label{font-family:var(--mono);font-size:9.5px;letter-spacing:2px;color:var(--dim2);padding:2px 10px 10px}
+.ni{
+  --acc:#38bdf8;position:relative;display:flex;align-items:center;gap:13px;width:100%;text-align:left;
+  background:transparent;border:1px solid transparent;border-radius:13px;padding:11px 12px;margin-bottom:5px;
+  cursor:pointer;color:inherit;font-family:var(--sans);transition:all .25s;
+}
+.ni::before{content:"";position:absolute;left:0;top:50%;transform:translateY(-50%) scaleY(0);width:3px;height:62%;border-radius:3px;background:var(--acc);box-shadow:0 0 10px var(--acc);transition:transform .25s}
+.ni:hover{background:rgba(125,160,220,.06)}
+.ni.active{background:linear-gradient(90deg,rgba(125,160,220,.09),rgba(125,160,220,.03));border-color:var(--line)}
+.ni.active::before{transform:translateY(-50%) scaleY(1)}
+.ni-num{flex:none;width:38px;height:38px;border-radius:11px;display:flex;align-items:center;justify-content:center;font-family:var(--mono);font-size:13.5px;font-weight:800;color:var(--acc);background:rgba(125,160,220,.06);border:1px solid var(--line);transition:all .25s}
+.ni.active .ni-num{border-color:var(--acc);box-shadow:0 0 14px rgba(125,160,220,.25)}
+.ni-body{flex:1;min-width:0}
+.ni-body b{display:block;font-size:13.2px;font-weight:700;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ni-body span{display:block;margin-top:3px;font-family:var(--mono);font-size:9.3px;letter-spacing:1px;color:var(--dim2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.ni.active .ni-body span{color:var(--dim)}
+
+.side-foot{padding:14px 20px 18px;border-top:1px solid var(--line);font-family:var(--mono);font-size:9.8px;line-height:2;color:var(--dim2)}
+.side-foot b{color:var(--dim);font-weight:600}
+
+#main{flex:1;min-width:0;display:flex;flex-direction:column;height:100%}
+#topbar{
+  flex:none;display:flex;align-items:center;justify-content:space-between;gap:16px;
+  padding:15px 24px;border-bottom:1px solid var(--line);background:rgba(10,15,25,.55);backdrop-filter:blur(10px);
+}
+#cur{min-width:0}
+#curTitle{display:flex;align-items:center;gap:10px;font-size:16px;font-weight:800;letter-spacing:.3px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+#curTitle .cnum{font-family:var(--mono);font-size:12px;font-weight:800;color:#081120;background:var(--grad);border-radius:7px;padding:3px 9px}
+#curDesc{display:block;margin-top:4px;font-size:12px;color:var(--dim);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tb-actions{flex:none;display:flex;gap:9px;align-items:center}
+.tbtn{
+  font-family:var(--sans);font-size:12.5px;font-weight:600;color:var(--txt);
+  background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:8px 15px;cursor:pointer;
+  transition:all .25s;text-decoration:none;display:inline-flex;align-items:center;gap:6px;white-space:nowrap;
+}
+.tbtn:hover:not(:disabled){border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(56,189,248,.22)}
+.tbtn:disabled{opacity:.35;cursor:default}
+.tbtn.ghost{color:var(--dim)}
+
+#stage{flex:1;position:relative;margin:18px 22px 20px;border-radius:18px;overflow:hidden;border:1px solid var(--line);background:var(--panel);box-shadow:0 24px 60px rgba(2,6,14,.55);transition:opacity .28s ease}
+#stage.switching{opacity:.25}
+#frame{position:absolute;inset:0;width:100%;height:100%;border:0;display:block}
+#loader{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;gap:12px;font-family:var(--mono);font-size:11.5px;letter-spacing:1.5px;color:var(--dim);pointer-events:none;opacity:0;transition:opacity .2s}
+#stage.switching #loader{opacity:1}
+#loader i{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:blink 1s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.2}}
+
+@media (max-width:900px){
+  #app{flex-direction:column}
+  #side{width:100%;height:auto;max-height:44vh;border-right:0;border-bottom:1px solid var(--line)}
+  #nav{padding:10px 12px}
+  .side-foot{display:none}
+  #stage{margin:12px 14px 14px}
+  #curDesc{display:none}
+}
+</style>
+</head>
+<body>
+<div id="app">
+
+  <aside id="side">
+    <div class="side-brand">
+      <div id="orb"><i></i><i></i><div class="core"></div></div>
+      <div class="bt"><b>CODING AGENT</b>SERIES · 系列动画</div>
+    </div>
+    <div class="side-sub">11 EPISODES · ≈9.6 MIN · 即点即播</div>
+    <nav id="nav">
+      <div class="nav-label">目录 · EPISODES</div>
+    </nav>
+    <div class="side-foot">
+      纯 <b>HTML / CSS / JS</b> · 0 外部依赖<br>
+      动画内：<b>空格</b> 暂停 · <b>#t=秒</b> 定位时刻<br>
+      快捷键：<b>← / →</b> 切换剧集 · <b>1-9</b> 直达
+    </div>
+  </aside>
+
+  <main id="main">
+    <div id="topbar">
+      <div id="cur">
+        <div id="curTitle"><span class="cnum" id="curNum">01</span><span id="curName">全貌 · 从需求到交付</span></div>
+        <span id="curDesc">六阶段闭环总览 · 洞察 → 规划 → 工具 → 验证 → 迭代 → 交付</span>
+      </div>
+      <div class="tb-actions">
+        <button class="tbtn ghost" id="btnPrev">← 上一集</button>
+        <button class="tbtn ghost" id="btnNext">下一集 →</button>
+        <a class="tbtn" id="btnOpen" href="./01-overview/index.html" target="_blank" rel="noopener">↗ 新窗口打开</a>
+      </div>
+    </div>
+    <div id="stage">
+      <iframe id="frame" src="./01-overview/index.html" title="Coding Agent 系列动画"></iframe>
+      <div id="loader"><i></i>加载中 · LOADING</div>
+    </div>
+  </main>
+
+</div>
+
+<script>
+const EPISODES = [
+  { num:"01", acc:"#8b9cf8", src:"./01-overview/index.html", dur:"≈39s", en:"THE BIG PICTURE",
+    name:"全貌 · 从需求到交付", desc:"六阶段闭环总览 · 洞察 → 规划 → 工具 → 验证 → 迭代 → 交付" },
+  { num:"02", acc:"#38bdf8", src:"./02-planning/index.html", dur:"≈44s", en:"EXPLORE & PLAN",
+    name:"洞察与规划 · 大脑内部", desc:"ReAct 推理流 · 意图解析 / 环境扫描 / 上下文建模 / 目标分解 / 方案权衡" },
+  { num:"03", acc:"#a78bfa", src:"./03-tools/index.html", dur:"≈48s", en:"TOOL RUNTIME",
+    name:"工具调用 · 运行时原则", desc:"安全分级 / 沙箱 / 并行 / 智能缓存 / 优雅降级 / 全程审计日志" },
+  { num:"04", acc:"#fbbf24", src:"./04-verify/index.html", dur:"≈44s", en:"VERIFY & VALIDATE",
+    name:"结果验证 · 证据体系", desc:"验证门禁 / 标准溯源 / L1→L4 分层 / 客观信号 / 边界覆盖 / 失败定位" },
+  { num:"05", acc:"#34d399", src:"./05-iterate/index.html", dur:"≈46s", en:"ITERATE & CONVERGE",
+    name:"迭代优化 · 收敛纪律", desc:"失败即输入 / 5-why 根因 / 最小修复 / 全量重验 / 收敛判据 / 不作弊" },
+  { num:"06", acc:"#f472b6", src:"./06-skills/index.html", dur:"≈57s", en:"SUPERPOWERS",
+    name:"技能实战 · Superpowers", desc:"技能调度 / 苏格拉底澄清 / worktree 隔离 / 子代理审查 / TDD / 证据门禁" },
+  { num:"07", acc:"#2dd4bf", src:"./07-team/index.html", dur:"≈58s", en:"AGENT TEAM",
+    name:"团队作战 · Agent Team", desc:"复杂度评估 / DAG 任务图 / 角色分工 / 契约并行 / 冲突仲裁 / 交叉验证" },
+  { num:"08", acc:"#fb923c", src:"./08-context/index.html", dur:"≈60s", en:"CONTEXT ENGINEERING",
+    name:"上下文工程 · Claude Code", desc:"启动加载 / 四层记忆 / 微压缩 / Session Memory / 九段压缩 / Auto Dream / 跨会话召回" },
+  { num:"09", acc:"#e879f9", src:"./09-retrieval/index.html", dur:"≈60s", en:"RAG FOR CODE",
+    name:"检索与代码理解", desc:"Repo Map / 符号索引 / 语义检索 / 融合排序 / 上下文装配 / Agentic 探索循环" },
+  { num:"10", acc:"#a3e635", src:"./10-hitl/index.html", dur:"≈62s", en:"HUMAN IN THE LOOP",
+    name:"人机协作模式", desc:"权限光谱 / 计划模式 / 审批分级 / 打断转向 / 检查点回滚 / 主动求助 / 信任校准" },
+  { num:"11", acc:"#facc15", src:"./11-sdd/index.html", dur:"≈60s", en:"SPEC-DRIVEN DEV",
+    name:"规约驱动开发", desc:"Spec 先行 / 澄清循环 / EARS 验收 / AC 追溯 / AGENTS.md 开放标准 / 规约即资产" }
+];
+
+const nav = document.getElementById("nav");
+const stage = document.getElementById("stage");
+const frame = document.getElementById("frame");
+const curNum = document.getElementById("curNum");
+const curName = document.getElementById("curName");
+const curDesc = document.getElementById("curDesc");
+const btnPrev = document.getElementById("btnPrev");
+const btnNext = document.getElementById("btnNext");
+const btnOpen = document.getElementById("btnOpen");
+let cur = 0;
+
+EPISODES.forEach((ep, i) => {
+  const b = document.createElement("button");
+  b.className = "ni" + (i === 0 ? " active" : "");
+  b.style.setProperty("--acc", ep.acc);
+  b.innerHTML =
+    '<span class="ni-num">' + ep.num + "</span>" +
+    '<span class="ni-body"><b>' + ep.name + "</b><span>" + ep.en + " · " + ep.dur + "</span></span>";
+  b.addEventListener("click", () => go(i));
+  nav.appendChild(b);
+});
+const items = Array.from(nav.querySelectorAll(".ni"));
+
+function go(i){
+  if (i < 0 || i >= EPISODES.length) return;
+  cur = i;
+  const ep = EPISODES[i];
+  items.forEach((el, j) => el.classList.toggle("active", j === i));
+  curNum.textContent = ep.num;
+  curName.textContent = ep.name;
+  curDesc.textContent = ep.desc;
+  btnOpen.href = ep.src;
+  btnPrev.disabled = (i === 0);
+  btnNext.disabled = (i === EPISODES.length - 1);
+  stage.classList.add("switching");
+  frame.src = ep.src;
+  items[i].scrollIntoView({ block: "nearest", behavior: "smooth" });
+}
+frame.addEventListener("load", () => stage.classList.remove("switching"));
+
+btnPrev.addEventListener("click", () => go(cur - 1));
+btnNext.addEventListener("click", () => go(cur + 1));
+btnPrev.disabled = true;
+
+document.addEventListener("keydown", e => {
+  if (e.target !== document.body && e.target !== document.documentElement) return;
+  if (e.code === "ArrowLeft"){ e.preventDefault(); go(cur - 1); }
+  else if (e.code === "ArrowRight"){ e.preventDefault(); go(cur + 1); }
+  else if (/^Digit[1-9]$/.test(e.code)){ go(parseInt(e.code.slice(5), 10) - 1); }
+});
+
+const m = location.hash.match(/ep=(\d{1,2})/);
+if (m) go(parseInt(m[1], 10) - 1);
+</script>
+</body>
+</html>

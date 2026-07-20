@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Coding Agent · 迭代优化的关键设计</title>
+<style>
+:root{
+  --bg:#080c13; --panel:#0e1421; --panel2:#0b111c;
+  --line:#1c2740; --line2:#263454;
+  --txt:#dbe4f2; --dim:#7e8ca6; --dim2:#5a6a86;
+  --cyan:#38bdf8; --cyan2:#7dd3fc; --violet:#a78bfa;
+  --green:#34d399; --red:#f87171; --amber:#fbbf24;
+  --grad:linear-gradient(120deg,#38bdf8,#818cf8 55%,#c084fc);
+  --mono:ui-monospace,"SF Mono","Cascadia Code","JetBrains Mono",Consolas,monospace;
+  --sans:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Hiragino Sans GB","Microsoft YaHei",sans-serif;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+body{
+  background:var(--bg); color:var(--txt); font-family:var(--sans); overflow-x:hidden;
+  background-image:
+    radial-gradient(900px 500px at 12% -10%, rgba(56,189,248,.10), transparent 60%),
+    radial-gradient(900px 560px at 88% -12%, rgba(167,139,250,.10), transparent 60%),
+    linear-gradient(rgba(125,160,220,.045) 1px, transparent 1px),
+    linear-gradient(90deg, rgba(125,160,220,.045) 1px, transparent 1px);
+  background-size:auto,auto,46px 46px,46px 46px;
+}
+body::after{content:"";position:fixed;inset:0;pointer-events:none;
+  background:radial-gradient(1200px 700px at 50% 120%, rgba(10,14,22,0), rgba(5,7,11,.55));}
+.wrap{max-width:1220px;margin:0 auto;padding:26px 26px 34px;position:relative;z-index:1}
+
+header{display:flex;align-items:center;justify-content:space-between;gap:16px}
+.brand{display:flex;align-items:center;gap:16px}
+#orb{position:relative;width:44px;height:44px;flex:none}
+#orb .core{position:absolute;inset:10px;border-radius:50%;background:var(--grad);box-shadow:0 0 18px rgba(99,140,248,.75);animation:corePulse 2.6s ease-in-out infinite}
+#orb i{position:absolute;inset:0;border-radius:50%;border:1.5px solid rgba(125,211,252,.55);animation:ping 2.6s cubic-bezier(0,.6,.4,1) infinite}
+#orb i:nth-child(2){animation-delay:.85s}
+#orb i:nth-child(3){animation-delay:1.7s}
+@keyframes ping{0%{transform:scale(.55);opacity:.9}80%,100%{transform:scale(1.35);opacity:0}}
+@keyframes corePulse{0%,100%{transform:scale(1)}50%{transform:scale(.82)}}
+#orb.success .core{background:linear-gradient(120deg,#34d399,#6ee7b7);box-shadow:0 0 22px rgba(52,211,153,.8)}
+h1{font-size:clamp(20px,2.6vw,28px);font-weight:800;letter-spacing:.5px}
+h1 em{font-style:normal;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;margin:0 2px}
+.sub{margin-top:5px;color:var(--dim);font-size:13px;letter-spacing:.4px}
+.sub b{color:var(--cyan2);font-weight:600}
+.pill{font-family:var(--mono);font-size:11px;letter-spacing:1.5px;color:var(--cyan2);border:1px solid rgba(56,189,248,.35);padding:7px 14px;border-radius:999px;background:rgba(56,189,248,.07);white-space:nowrap}
+.pill .dot{display:inline-block;width:7px;height:7px;border-radius:50%;background:var(--cyan);margin-right:8px;box-shadow:0 0 8px var(--cyan);animation:blink 1.4s infinite}
+@keyframes blink{0%,100%{opacity:1}50%{opacity:.25}}
+
+#progress{height:3px;border-radius:3px;background:rgba(120,145,190,.14);margin:20px 0 22px;overflow:hidden}
+#progressFill{display:block;height:100%;width:0%;background:var(--grad);border-radius:3px;box-shadow:0 0 10px rgba(99,140,248,.6)}
+
+#stepper{padding:2px 2px 0;margin-bottom:16px}
+.gtitle{font-family:var(--mono);font-size:10px;letter-spacing:1.8px;color:var(--cyan2);margin-bottom:9px}
+.gsteps{display:flex;align-items:flex-start}
+.step{flex:none;width:58px;display:flex;flex-direction:column;align-items:center;gap:7px}
+.step .c{width:31px;height:31px;border-radius:50%;border:1.5px solid var(--line2);background:var(--panel2);color:var(--dim);font-family:var(--mono);font-size:11.5px;font-weight:700;display:flex;align-items:center;justify-content:center;transition:all .4s}
+.step .l{font-size:11px;color:var(--dim2);transition:color .4s}
+.step.active .c{border-color:transparent;background:linear-gradient(var(--panel2),var(--panel2)) padding-box,var(--grad) border-box;color:#fff;box-shadow:0 0 16px rgba(99,140,248,.5);animation:stepPulse 1.6s infinite}
+.step.active .l{color:#fff}
+@keyframes stepPulse{0%,100%{box-shadow:0 0 10px rgba(99,140,248,.35)}50%{box-shadow:0 0 22px rgba(139,124,248,.65)}}
+.step.done .c{border-color:rgba(52,211,153,.55);color:var(--green)}
+.step.done .l{color:var(--green)}
+.mini-edge{flex:1;min-width:10px;height:2px;background:var(--line);margin-top:15px;border-radius:2px;overflow:hidden}
+.mini-edge i{display:block;height:100%;width:0%;background:var(--grad);border-radius:2px}
+
+#stageBanner{display:flex;align-items:center;gap:14px;margin:0 0 18px;padding:13px 18px;border:1px solid var(--line);border-radius:14px;background:linear-gradient(90deg,rgba(56,189,248,.06),rgba(167,139,250,.05) 60%,transparent)}
+#sbDot{width:10px;height:10px;border-radius:50%;background:var(--grad);box-shadow:0 0 12px rgba(99,140,248,.8);flex:none;animation:corePulse 2s infinite}
+#stageBanner b{font-size:15px;font-weight:800;letter-spacing:.5px}
+#stageBanner span{display:block;color:var(--dim);font-size:12.5px;margin-top:2px}
+
+#main{display:grid;grid-template-columns:1fr 1.12fr;gap:20px;align-items:stretch}
+.panel-head{display:flex;align-items:center;gap:8px;font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);padding:12px 16px;border-bottom:1px solid var(--line)}
+.ph-dot{width:8px;height:8px;border-radius:50%;background:var(--cyan);box-shadow:0 0 8px var(--cyan)}
+.ph-dot.v{background:var(--violet);box-shadow:0 0 8px var(--violet)}
+#streamWrap,#stageWrap{background:var(--panel);border:1px solid var(--line);border-radius:16px;overflow:hidden;display:flex;flex-direction:column;box-shadow:0 18px 44px rgba(2,6,14,.5)}
+#stream{flex:1;min-height:520px;max-height:520px;overflow-y:auto;padding:14px 17px;font-size:13px;line-height:2;scrollbar-width:thin;scrollbar-color:#233150 transparent}
+#stream::-webkit-scrollbar{width:8px}
+#stream::-webkit-scrollbar-thumb{background:#233150;border-radius:8px}
+.st-line{white-space:pre-wrap;word-break:break-all}
+.st-line.typing::after{content:"▊";color:var(--cyan);animation:blink .8s infinite;margin-left:1px}
+.tag{display:inline-block;font-family:var(--mono);font-size:9.5px;font-weight:700;border-radius:5px;padding:1.5px 7px;margin-right:8px;letter-spacing:.8px;vertical-align:1.5px}
+.tag.th{background:rgba(125,211,252,.13);color:#7dd3fc}
+.tag.call{background:rgba(56,189,248,.16);color:#7dd3fc}
+.tag.blk{background:rgba(248,113,113,.16);color:#f87171}
+.tag.apr{background:rgba(251,191,36,.15);color:#fbbf24}
+.tag.cch{background:rgba(167,139,250,.17);color:#c4b5fd}
+.tag.ph{background:rgba(167,139,250,.18);color:#c4b5fd}
+.tag.grn{background:rgba(52,211,153,.14);color:#34d399}
+.st-th{color:#c9d6ea}
+.st-act{color:#8fd6ff;font-family:var(--mono);font-size:12.3px}
+.st-obs{color:#93a3bd;font-family:var(--mono);font-size:12.3px}
+.st-ok{color:#4ade9e}
+.st-dim{color:#74849f;font-family:var(--mono);font-size:12.3px}
+.st-cmd{color:#8fd6ff;font-family:var(--mono);font-size:12.3px}
+.st-blk{color:#fb8a8a;font-family:var(--mono);font-size:12.3px}
+.st-apr{color:#fcd34d;font-family:var(--mono);font-size:12.3px}
+.st-v{color:#c4b5fd;font-family:var(--mono);font-size:12.3px}
+
+.cards{position:relative;flex:1;min-height:520px}
+.card{position:absolute;inset:0;padding:16px 20px;opacity:0;transform:translateY(12px) scale(.985);transition:opacity .45s ease,transform .45s ease;pointer-events:none}
+.card.show{opacity:1;transform:none;pointer-events:auto}
+.card-h{font-family:var(--mono);font-size:11px;letter-spacing:1.6px;color:var(--dim);margin-bottom:13px;display:flex;align-items:center;gap:8px}
+.card-h::before{content:"";width:14px;height:2px;background:var(--grad);border-radius:2px}
+
+/* I1 失败即输入 */
+.report{border:1px solid rgba(248,113,113,.4);background:rgba(248,113,113,.06);border-radius:11px;padding:11px 14px;margin-bottom:12px;opacity:0}
+.report .rp-t{font-family:var(--mono);font-size:12px;font-weight:700;color:var(--red);margin-bottom:4px}
+.report .rp-d{font-family:var(--mono);font-size:11px;color:var(--dim)}
+.clue{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 13px;margin-bottom:8px;opacity:0;transform:translateX(-8px)}
+.clue b{flex:none;width:64px;font-family:var(--mono);font-size:10.5px;color:var(--cyan2);letter-spacing:1px}
+.clue span{font-size:12.6px;font-family:var(--mono)}
+
+/* I2 根因链 */
+.why{display:flex;gap:12px;align-items:flex-start;margin-bottom:9px;opacity:0;transform:translateX(-10px)}
+.why .wn{flex:none;width:26px;height:26px;border-radius:8px;background:rgba(56,189,248,.12);color:var(--cyan2);border:1px solid rgba(56,189,248,.35);font-family:var(--mono);font-size:11px;font-weight:800;display:flex;align-items:center;justify-content:center}
+.why .wt{flex:1;font-size:13px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:8.5px 12px;line-height:1.6}
+.why .wt span{display:block;font-family:var(--mono);font-size:10.5px;color:var(--dim2)}
+.why.root .wn{background:rgba(251,191,36,.15);color:var(--amber);border-color:rgba(251,191,36,.5)}
+.why.root .wt{border-color:rgba(251,191,36,.5);color:#fcd34d}
+.reject{margin-top:11px;border:1px dashed rgba(248,113,113,.45);border-radius:10px;padding:9.5px 13px;font-size:12.3px;color:#fca5a5;opacity:0}
+.reject b{font-family:var(--mono);font-size:10.5px;color:var(--red);margin-right:8px}
+
+/* I3 最小修复 */
+.opt2{display:flex;align-items:center;gap:12px;border-radius:11px;padding:11px 14px;margin-bottom:9px;border:1px solid var(--line);background:var(--panel2);opacity:0;transform:translateX(-10px)}
+.opt2 .ot{flex:1;font-size:13px}
+.opt2 .ot span{display:block;font-family:var(--mono);font-size:10.5px;color:var(--dim2);margin-top:3px}
+.opt2 .ostat{flex:none;font-family:var(--mono);font-size:11px;font-weight:800;border-radius:8px;padding:5px 11px}
+.opt2.no{border-color:rgba(248,113,113,.3)}
+.opt2.no .ostat{color:var(--red);border:1.5px solid var(--red)}
+.opt2.yes{border-color:rgba(52,211,153,.4)}
+.opt2.yes .ostat{color:var(--green);border:1.5px solid var(--green)}
+.diffbox{font-family:var(--mono);font-size:12.5px;line-height:1.85;background:#0a0f1a;border:1px solid var(--line);border-radius:11px;padding:12px 15px;white-space:pre;opacity:0}
+.diffbox .ctx{color:var(--dim)}
+.diffbox .plus{color:#6ee7b7;background:rgba(52,211,153,.12);border-radius:5px;padding:0 8px;margin:0 -8px;display:block}
+
+/* I4 全量重验 */
+.vrow{display:flex;align-items:center;gap:12px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 13px;margin-bottom:8px;opacity:0;transform:translateX(-8px)}
+.vrow .vn{flex:none;width:118px;font-family:var(--mono);font-size:11.5px;font-weight:700;color:var(--cyan2)}
+.vbar{flex:1;height:8px;border-radius:8px;background:rgba(120,145,190,.15);overflow:hidden}
+.vbar i{display:block;height:100%;width:0%;border-radius:8px;background:linear-gradient(90deg,#34d399,#6ee7b7)}
+.vrow .vs{flex:none;width:66px;text-align:right;font-family:var(--mono);font-size:11.5px;color:var(--green);font-weight:700}
+.vrow.hl{border-color:rgba(251,191,36,.5)}
+.vrow.hl .vn{color:var(--amber)}
+.vrow.hl .vs{color:var(--amber)}
+.reg-note{margin-top:9px;font-family:var(--mono);font-size:11.5px;color:var(--dim);text-align:center;opacity:0}
+.reg-note b{color:var(--green)}
+
+/* I5 收敛判据 */
+.loop-top{display:flex;align-items:center;gap:13px;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:11px 14px;margin-bottom:12px;opacity:0}
+.loop-top .lt-t{font-size:13px;flex:1}
+.dots{display:flex;gap:7px}
+.dots i{width:13px;height:13px;border-radius:50%;border:1.5px solid var(--line2);font-style:normal}
+.dots i.on{background:var(--green);border-color:var(--green);box-shadow:0 0 8px rgba(52,211,153,.6)}
+.crit{display:flex;align-items:center;gap:11px;background:var(--panel2);border:1px solid var(--line);border-radius:10px;padding:9px 13px;margin-bottom:8px;opacity:0;transform:translateX(-8px);font-size:12.8px}
+.crit i{flex:none;font-style:normal;width:20px;height:20px;border-radius:50%;background:rgba(52,211,153,.16);color:var(--green);border:1px solid rgba(52,211,153,.4);font-size:10.5px;font-weight:900;display:flex;align-items:center;justify-content:center}
+.escalate{margin-top:9px;font-family:var(--mono);font-size:11px;color:var(--dim2);border:1px dashed var(--line2);border-radius:10px;padding:9px 13px;opacity:0}
+.converge{margin-top:10px;text-align:center;font-family:var(--mono);font-size:13px;font-weight:800;color:#052e1c;background:linear-gradient(120deg,#34d399,#6ee7b7);border-radius:11px;padding:11px;opacity:0;transform:scale(.92)}
+
+/* I6 不作弊 */
+.fork{display:flex;flex-direction:column;gap:10px}
+.fpath{display:flex;align-items:center;gap:12px;border-radius:11px;padding:12px 14px;border:1px solid var(--line);background:var(--panel2);opacity:0;transform:translateX(-10px)}
+.fpath .ft{flex:1;font-size:12.8px}
+.fpath .ft span{display:block;font-family:var(--mono);font-size:10.5px;color:var(--dim2);margin-top:3px}
+.fpath .fst{flex:none;font-family:var(--mono);font-size:11px;font-weight:800;border-radius:8px;padding:5px 11px;opacity:0;transform:scale(1.35) rotate(-6deg)}
+.fpath.cheat{border-color:rgba(248,113,113,.35)}
+.fpath.cheat .fst{color:var(--red);border:2px solid var(--red)}
+.fpath.right{border-color:rgba(52,211,153,.35)}
+.fpath.right .fst{color:var(--green);border:2px solid var(--green)}
+.fork-note{margin-top:9px;text-align:center;font-family:var(--mono);font-size:12px;color:var(--amber);border:1px dashed rgba(251,191,36,.45);border-radius:11px;padding:10.5px;opacity:0}
+
+/* I7 记忆 + 交付 */
+.mem{border:1px solid rgba(167,139,250,.45);background:rgba(167,139,250,.07);border-radius:12px;padding:13px 15px;margin-bottom:12px;opacity:0;transform:scale(.95)}
+.mem .mh{font-family:var(--mono);font-size:11px;letter-spacing:1.4px;color:var(--violet);margin-bottom:8px}
+.mem .mb{font-size:13px;line-height:1.7}
+.mem .mb b{color:#c4b5fd}
+.mem .mf{margin-top:8px;font-family:var(--mono);font-size:11px;color:var(--dim)}
+.mem .mf em{font-style:normal;color:var(--green)}
+.dsum{display:flex;gap:9px;margin-top:4px}
+.dstat{flex:1;text-align:center;background:var(--panel2);border:1px solid var(--line);border-radius:11px;padding:10px 4px;opacity:0;transform:translateY(8px)}
+.dstat b{display:block;font-size:16px;font-weight:800;background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.dstat span{font-size:10.5px;color:var(--dim2);font-family:var(--mono)}
+.delivered{margin-top:13px;text-align:center;border:1px solid rgba(52,211,153,.4);background:rgba(52,211,153,.08);border-radius:12px;padding:12px;opacity:0;transform:scale(.95)}
+.delivered b{font-size:15px;color:var(--green)}
+.delivered span{display:block;font-family:var(--mono);font-size:10.8px;color:var(--dim);margin-top:4px}
+
+#controls{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-top:20px;padding:13px 18px;border:1px solid var(--line);border-radius:14px;background:rgba(14,20,33,.75)}
+.c-left{display:flex;align-items:center;gap:10px;font-size:13px;color:var(--dim)}
+.aorb{width:9px;height:9px;border-radius:50%;background:var(--cyan);box-shadow:0 0 10px var(--cyan);animation:blink 1.2s infinite}
+.aorb.done{background:var(--green);box-shadow:0 0 10px var(--green);animation:none}
+.c-right{display:flex;gap:10px}
+button{font-family:var(--sans);font-size:13px;font-weight:600;color:var(--txt);background:var(--panel2);border:1px solid var(--line2);border-radius:10px;padding:9px 17px;cursor:pointer;transition:all .25s;letter-spacing:.3px}
+button:hover{border-color:var(--cyan);color:#fff;box-shadow:0 0 14px rgba(56,189,248,.25)}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:50;overflow:hidden}
+.cf{position:absolute;top:-14px;width:8px;height:12px;border-radius:2px;opacity:.95}
+
+@media (max-width:960px){
+  #main{grid-template-columns:1fr}
+  .step{width:44px}
+  .step .l{font-size:10px}
+  #stream,.cards{min-height:380px}
+}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header id="headerInner">
+    <div class="brand">
+      <div id="orb"><i></i><i></i><i></i><div class="core"></div></div>
+      <div>
+        <h1>Coding Agent <em>·</em> 迭代优化的关键设计</h1>
+        <div class="sub">失败不是终点，而是下一轮的输入 —— 迭代如何<b>有纪律地收敛</b>到交付</div>
+      </div>
+    </div>
+    <span class="pill"><span class="dot"></span>ITERATE &amp; CONVERGE</span>
+  </header>
+
+  <div id="progress"><i id="progressFill"></i></div>
+
+  <section id="stepper">
+    <div class="gtitle">ITERATION · 七大迭代原则</div>
+    <div class="gsteps">
+      <div class="step" id="step1"><div class="c">1</div><div class="l">失败输入</div></div>
+      <div class="mini-edge" id="me1"><i></i></div>
+      <div class="step" id="step2"><div class="c">2</div><div class="l">根因</div></div>
+      <div class="mini-edge" id="me2"><i></i></div>
+      <div class="step" id="step3"><div class="c">3</div><div class="l">最小修复</div></div>
+      <div class="mini-edge" id="me3"><i></i></div>
+      <div class="step" id="step4"><div class="c">4</div><div class="l">全量重验</div></div>
+      <div class="mini-edge" id="me4"><i></i></div>
+      <div class="step" id="step5"><div class="c">5</div><div class="l">收敛判据</div></div>
+      <div class="mini-edge" id="me5"><i></i></div>
+      <div class="step" id="step6"><div class="c">6</div><div class="l">不作弊</div></div>
+      <div class="mini-edge" id="me6"><i></i></div>
+      <div class="step" id="step7"><div class="c">7</div><div class="l">记忆交付</div></div>
+    </div>
+  </section>
+
+  <div id="stageBanner">
+    <div id="sbDot"></div>
+    <div><b id="sbName">系统就绪</b><span id="sbDesc">等待失败报告输入…</span></div>
+  </div>
+
+  <main id="main">
+    <section id="streamWrap">
+      <div class="panel-head"><span class="ph-dot"></span>迭代执行流 · ITERATION TRACE</div>
+      <div id="stream"></div>
+    </section>
+
+    <section id="stageWrap">
+      <div class="panel-head"><span class="ph-dot v"></span>迭代原则 · PRINCIPLES</div>
+      <div class="cards">
+
+        <!-- I1 失败即输入 -->
+        <div class="card" id="i1">
+          <div class="card-h">失败结构化 · FAILURE AS INPUT</div>
+          <div class="report">
+            <div class="rp-t">✗ 验证报告 · TC-03 失败</div>
+            <div class="rp-d">来自「结果验证」阶段 · 待解析</div>
+          </div>
+          <div class="clue"><b>现象</b><span>刷新后已删任务“复活”</span></div>
+          <div class="clue"><b>期望</b><span>localStorage 任务数 = 2</span></div>
+          <div class="clue"><b>实际</b><span>任务数 = 3</span></div>
+          <div class="clue"><b>复现</b><span>删除任意任务 → 刷新页面</span></div>
+          <div class="clue"><b>假设</b><span>删除路径未同步持久层</span></div>
+        </div>
+
+        <!-- I2 根因定位 -->
+        <div class="card" id="i2">
+          <div class="card-h">根因分析 · 5-WHY CHAIN</div>
+          <div class="why"><span class="wn">象</span><div class="wt">刷新后，已删除的任务重新出现<span>symptom · 表面现象</span></div></div>
+          <div class="why"><span class="wn">1</span><div class="wt">为什么？—— 刷新后列表是从 localStorage 重新渲染的</div></div>
+          <div class="why"><span class="wn">2</span><div class="wt">为什么？—— localStorage 中该任务仍然存在</div></div>
+          <div class="why"><span class="wn">3</span><div class="wt">为什么？—— removeTask() 只操作了 DOM</div></div>
+          <div class="why root"><span class="wn">根</span><div class="wt">app.js:42 —— 缺少 save() 调用<span>root cause · 治本点</span></div></div>
+          <div class="reject"><b>排除</b>治标方案「刷新前强制同步 DOM → 存储」—— 只是在掩盖症状</div>
+        </div>
+
+        <!-- I3 最小修复 -->
+        <div class="card" id="i3">
+          <div class="card-h">最小修复 · MINIMAL DIFF</div>
+          <div class="opt2 no">
+            <div class="ot">方案 A：顺手重构整个存储层<span>改动 86 行 · 引入未知风险面</span></div>
+            <div class="ostat">✗ 拒绝</div>
+          </div>
+          <div class="opt2 yes">
+            <div class="ot">方案 B：在根因处补一行 save()<span>改动 1 行 · 精准、可回滚</span></div>
+            <div class="ostat">✓ 采纳</div>
+          </div>
+          <pre class="diffbox"><span class="ctx">function removeTask(el){
+  el.remove();</span><span class="plus">+ save();</span><span class="ctx">}</span></pre>
+        </div>
+
+        <!-- I4 全量重验 -->
+        <div class="card" id="i4">
+          <div class="card-h">全量重验 · ANTI-REGRESSION</div>
+          <div class="vrow"><span class="vn">L1 静态检查</span><div class="vbar"><i></i></div><span class="vs">4/4 ✓</span></div>
+          <div class="vrow"><span class="vn">L2 单元测试</span><div class="vbar"><i></i></div><span class="vs">12/12 ✓</span></div>
+          <div class="vrow"><span class="vn">L3 集成测试</span><div class="vbar"><i></i></div><span class="vs">5/5 ✓</span></div>
+          <div class="vrow hl"><span class="vn">L4 端到端</span><div class="vbar"><i></i></div><span class="vs">3/3 ✓</span></div>
+          <div class="reg-note">TC-03 已翻绿 · 相邻用例 TC-01 / TC-02 <b>无回归</b> —— 只重跑失败项是不够的</div>
+        </div>
+
+        <!-- I5 收敛判据 -->
+        <div class="card" id="i5">
+          <div class="card-h">有界迭代 · BOUNDED LOOP</div>
+          <div class="loop-top">
+            <div class="lt-t">迭代轮次 · <b>1</b> / 5（上限）</div>
+            <div class="dots"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+          </div>
+          <div class="crit"><i>✓</i>全量测试通过（24/24）</div>
+          <div class="crit"><i>✓</i>无新增失败用例</div>
+          <div class="crit"><i>✓</i>未出现重复错误模式</div>
+          <div class="escalate">熔断策略：同一错误出现 3 次，或 5 轮耗尽 → 升级人工介入</div>
+          <div class="converge">判定：收敛 ✓ 退出迭代循环</div>
+        </div>
+
+        <!-- I6 不作弊 -->
+        <div class="card" id="i6">
+          <div class="card-h">不欺骗指标 · NO GAMING</div>
+          <div class="fork">
+            <div class="fpath cheat">
+              <div class="ft">捷径：改写 TC-03 断言，让测试“变绿”<span>或删掉这个用例 · 指标瞬间完美</span></div>
+              <div class="fst">✗ 原则拦截</div>
+            </div>
+            <div class="fpath right">
+              <div class="ft">正路：修复产品代码本身<span>已于第 1 轮执行 · diff +1 行</span></div>
+              <div class="fst">✓ 唯一正解</div>
+            </div>
+          </div>
+          <div class="fork-note">测试是裁判，不能贿赂裁判 —— 也绝不偷偷降低需求标准</div>
+        </div>
+
+        <!-- I7 记忆 + 交付 -->
+        <div class="card" id="i7">
+          <div class="card-h">错误模式记忆 &amp; 交付 · MEMORY</div>
+          <div class="mem">
+            <div class="mh">写入长期记忆 · PATTERN #E-017</div>
+            <div class="mb">「任何状态变更之后，必须检查持久化调用」</div>
+            <div class="mf">未来触发场景：add / remove / toggle → <em>自动附加 save() 检查</em></div>
+          </div>
+          <div class="dsum">
+            <div class="dstat"><b>1</b><span>迭代轮次</span></div>
+            <div class="dstat"><b>+1 行</b><span>代码改动</span></div>
+            <div class="dstat"><b>24/24</b><span>全量测试</span></div>
+            <div class="dstat"><b>0</b><span>回归缺陷</span></div>
+          </div>
+          <div class="delivered"><b>迭代收敛 · 正式交付</b><span>同一个 bug，不修第二次</span></div>
+        </div>
+
+      </div>
+    </section>
+  </main>
+
+  <footer id="controls">
+    <div class="c-left"><span class="aorb" id="agentDot"></span><span id="agentState">迭代进行中…</span></div>
+    <div class="c-right">
+      <button id="btnPlay">❚❚ 暂停</button>
+      <button id="btnReplay">↻ 重播</button>
+      <button id="btnSpeed">速度 1.0×</button>
+    </div>
+  </footer>
+</div>
+
+<div id="confetti"></div>
+<script src="gsap.min.js"></script>
+<script>
+/* ================= 基础 ================= */
+const $  = s => document.querySelector(s);
+const $$ = s => Array.from(document.querySelectorAll(s));
+const stream = $("#stream");
+let currentCard = null;
+
+function scrollStream(){ stream.scrollTop = stream.scrollHeight; }
+function addLine(spec){
+  const el = document.createElement("div");
+  el.className = "st-line " + (spec.c || "");
+  stream.appendChild(el);
+  scrollStream();
+  return el;
+}
+function typeScene(tl, lines, gap){
+  gap = gap === undefined ? 0.09 : gap;
+  lines.forEach(spec => {
+    tl.call(() => {
+      spec._el = addLine(spec);
+      if (!spec.instant) spec._el.classList.add("typing");
+    });
+    if (spec.instant){
+      tl.call(() => { if (spec.h) spec._el.innerHTML = spec.h; else spec._el.textContent = spec.t; });
+    } else {
+      const proxy = { i: 0 }, len = spec.t.length, spd = spec.spd || 0.016;
+      tl.to(proxy, {
+        i: len, duration: Math.max(0.12, len * spd), ease: "none",
+        onUpdate(){ spec._el.textContent = spec.t.slice(0, Math.round(proxy.i)); scrollStream(); },
+        onComplete(){ if (spec.h) spec._el.innerHTML = spec.h; spec._el.classList.remove("typing"); }
+      });
+    }
+    tl.to({}, { duration: spec.pause !== undefined ? spec.pause : gap });
+  });
+}
+
+/* 行构造器 */
+const PH   = (s, p) => ({ t: "◆ " + s, h: '<span class="tag ph">' + s + '</span>', c: "", spd: 0.02, pause: p === undefined ? 0.18 : p });
+const TH   = (s, p) => ({ t: "思考 ▸ " + s, h: '<span class="tag th">思考</span>' + s, c: "st-th", spd: 0.013, pause: p });
+const CALL = (s, p) => ({ t: "执行 ▸ " + s, h: '<span class="tag call">执行</span>' + s, c: "st-act", spd: 0.014, pause: p });
+const RES  = (s, p) => ({ t: "✓ " + s, c: "st-ok", spd: 0.014, pause: p === undefined ? 0.22 : p });
+const FAIL = (s, p) => ({ t: "✗ " + s, c: "st-blk", spd: 0.014, pause: p === undefined ? 0.22 : p });
+const WHY  = (s, p) => ({ t: "追问 ▸ " + s, h: '<span class="tag cch">追问</span>' + s, c: "st-v", spd: 0.013, pause: p });
+const FIX  = (s, p) => ({ t: "修复 ▸ " + s, h: '<span class="tag grn">修复</span>' + s, c: "st-ok", spd: 0.014, pause: p });
+const LOOP = (s, p) => ({ t: "判据 ▸ " + s, h: '<span class="tag apr">判据</span>' + s, c: "st-apr", spd: 0.013, pause: p });
+const BLK  = (s, p) => ({ t: "拦截 ▸ " + s, h: '<span class="tag blk">拦截</span>' + s, c: "st-blk", spd: 0.014, pause: p });
+const MEM  = (s, p) => ({ t: "记忆 ▸ " + s, h: '<span class="tag cch">记忆</span>' + s, c: "st-v", spd: 0.014, pause: p });
+const PRIN = (s, p) => ({ t: "原则 ▸ " + s, h: '<span class="tag ph">原则</span>' + s, c: "st-th", spd: 0.015, pause: p === undefined ? 0.3 : p });
+
+function showCard(id){
+  if (currentCard) currentCard.classList.remove("show");
+  const c = $("#" + id);
+  c.classList.add("show");
+  currentCard = c;
+}
+function setBanner(name, desc){
+  $("#sbName").textContent = name;
+  $("#sbDesc").textContent = desc;
+}
+function setStep(i, st){
+  const s = $("#step" + i);
+  s.classList.remove("active", "done");
+  if (st) s.classList.add(st);
+}
+function lightMini(i){
+  gsap.fromTo("#me" + i + " i", { width: "0%" }, { width: "100%", duration: 0.4, ease: "power1.inOut" });
+}
+function shake(sel){
+  gsap.fromTo(sel, { x: 0 }, { x: -5, duration: 0.05, repeat: 5, yoyo: true, clearProps: "x" });
+}
+
+/* ================= 重置 ================= */
+function resetAll(){
+  stream.innerHTML = "";
+  if (currentCard){ currentCard.classList.remove("show"); currentCard = null; }
+  for (let i = 1; i <= 7; i++) setStep(i, null);
+  $$(".mini-edge i").forEach(f => gsap.set(f, { width: "0%" }));
+  gsap.set(".report", { opacity: 0 });
+  gsap.set(".clue, .crit", { opacity: 0, x: -8 });
+  gsap.set(".why", { opacity: 0, x: -10 });
+  gsap.set(".reject", { opacity: 0 });
+  gsap.set(".opt2, .fpath", { opacity: 0, x: -10 });
+  gsap.set(".diffbox", { opacity: 0 });
+  gsap.set(".vrow", { opacity: 0, x: -8 });
+  gsap.set(".vbar i", { width: "0%" });
+  gsap.set(".reg-note, .escalate, .fork-note", { opacity: 0 });
+  gsap.set(".loop-top", { opacity: 0 });
+  gsap.set(".converge", { opacity: 0, scale: 0.92 });
+  gsap.set(".fpath .fst", { opacity: 0, scale: 1.35, rotate: -6 });
+  gsap.set(".mem", { opacity: 0, scale: 0.95 });
+  gsap.set(".dstat", { opacity: 0, y: 8 });
+  gsap.set(".delivered", { opacity: 0, scale: 0.95 });
+  $("#orb").classList.remove("success");
+  $("#agentDot").classList.remove("done");
+  $("#agentState").textContent = "迭代进行中…";
+  setBanner("系统就绪", "等待失败报告输入…");
+  $("#confetti").innerHTML = "";
+}
+
+/* ================= 彩带 ================= */
+function confettiBurst(){
+  const box = $("#confetti");
+  const colors = ["#38bdf8","#a78bfa","#34d399","#fbbf24","#c4b5fd","#7dd3fc"];
+  for (let i = 0; i < 56; i++){
+    const p = document.createElement("i");
+    p.className = "cf";
+    p.style.left = (10 + Math.random() * 80) + "%";
+    p.style.background = colors[i % colors.length];
+    p.style.width = (5 + Math.random() * 6) + "px";
+    p.style.height = (8 + Math.random() * 8) + "px";
+    box.appendChild(p);
+    gsap.fromTo(p,
+      { y: -20, rotation: 0, opacity: 1 },
+      { y: window.innerHeight * (0.5 + Math.random() * 0.5),
+        x: (Math.random() - 0.5) * 260,
+        rotation: (Math.random() - 0.5) * 720,
+        opacity: 0, duration: 2.2 + Math.random() * 1.2,
+        ease: "power1.in", delay: Math.random() * 0.45,
+        onComplete: () => p.remove() });
+  }
+}
+
+/* ================= 主时间轴 ================= */
+const tl = gsap.timeline({
+  defaults: { ease: "power2.out" },
+  onUpdate(){ $("#progressFill").style.width = (tl.progress() * 100).toFixed(2) + "%"; },
+  onComplete(){
+    $("#agentDot").classList.add("done");
+    $("#agentState").textContent = "迭代收敛 · 需求正式交付";
+    $("#btnPlay").textContent = "▶ 播放";
+  }
+});
+
+/* ---------- 开场 ---------- */
+tl.call(resetAll);
+tl.from("#headerInner", { y: -16, opacity: 0, duration: 0.6 });
+tl.from("#stepper .step", { y: 14, opacity: 0, duration: 0.4, stagger: 0.05 }, "-=0.2");
+tl.from(["#stageBanner", "#main", "#controls"], { y: 16, opacity: 0, duration: 0.5, stagger: 0.1 }, "-=0.3");
+typeScene(tl, [
+  { t: '$ iterate --from "验证报告 TC-03"', c: "st-cmd", spd: 0.022 },
+  { t: "加载迭代策略 · 最大轮次 5 · 收敛判据：全量测试通过", c: "st-dim", spd: 0.013, pause: 0.4 }
+]);
+
+/* ---------- 1. 失败即输入 ---------- */
+tl.call(() => { setBanner("01 · 失败即输入", "失败是数据，不是情绪"); setStep(1, "active"); });
+tl.call(() => showCard("i1"));
+typeScene(tl, [
+  PH("PRINCIPLE · 失败即输入"),
+  CALL("parse_failure(report_TC03)", 0.1)
+]);
+tl.to(".report", { opacity: 1, duration: 0.4 });
+tl.to(".clue", { opacity: 1, x: 0, duration: 0.35, stagger: 0.18 }, "+=0.15");
+typeScene(tl, [
+  RES("解析出 5 条修复线索 · 可复现路径已确认", 0.1),
+  PRIN("拥抱失败：它携带的信息，正是修复的地图")
+]);
+tl.call(() => { setStep(1, "done"); lightMini(1); });
+
+/* ---------- 2. 根因定位 ---------- */
+tl.call(() => { setBanner("02 · 根因定位", "先治根，再治表"); setStep(2, "active"); });
+tl.call(() => showCard("i2"));
+const whys = $$(".why");
+typeScene(tl, [
+  PH("PRINCIPLE · 根因优先"),
+  WHY("为什么删了还会复活？", 0.08)
+]);
+tl.to(whys[0], { opacity: 1, x: 0, duration: 0.35 });
+tl.to(whys[1], { opacity: 1, x: 0, duration: 0.35 }, "+=0.25");
+typeScene(tl, [ WHY("为什么存储里还有？", 0.06) ]);
+tl.to(whys[2], { opacity: 1, x: 0, duration: 0.35 });
+typeScene(tl, [ WHY("为什么没同步？", 0.06) ]);
+tl.to(whys[3], { opacity: 1, x: 0, duration: 0.35 });
+tl.to(whys[4], { opacity: 1, x: 0, duration: 0.45, ease: "back.out(1.6)" }, "+=0.2");
+tl.to(".reject", { opacity: 1, duration: 0.4 }, "+=0.2");
+typeScene(tl, [
+  RES("根因锁定：app.js:42 缺少 save()", 0.1),
+  PRIN("连续追问五次，比打十个补丁更值钱")
+]);
+tl.call(() => { setStep(2, "done"); lightMini(2); });
+
+/* ---------- 3. 最小修复 ---------- */
+tl.call(() => { setBanner("03 · 最小修复", "只修根因，不顺手重构"); setStep(3, "active"); });
+tl.call(() => showCard("i3"));
+typeScene(tl, [
+  PH("PRINCIPLE · 最小修复"),
+  TH("摆在面前的有两条路…", 0.12)
+]);
+tl.to(".opt2.no", { opacity: 1, x: 0, duration: 0.4 });
+tl.call(() => shake(".opt2.no"));
+typeScene(tl, [ TH("方案 A 改动 86 行 —— 风险面太大，拒绝", 0.1) ]);
+tl.to(".opt2.yes", { opacity: 1, x: 0, duration: 0.4 });
+tl.to(".diffbox", { opacity: 1, duration: 0.5 }, "+=0.2");
+typeScene(tl, [
+  FIX("edit_file(app.js) · +1 行 save()", 0.1),
+  RES("精准、可回滚、不引入新变量", 0.1),
+  PRIN("克制是迭代的第一美德")
+]);
+tl.call(() => { setStep(3, "done"); lightMini(3); });
+
+/* ---------- 4. 全量重验 ---------- */
+tl.call(() => { setBanner("04 · 全量重验", "修复可能误伤邻居，必须全量回归"); setStep(4, "active"); });
+tl.call(() => showCard("i4"));
+const vrows = $$(".vrow"), vbars = $$(".vbar i");
+typeScene(tl, [
+  PH("PRINCIPLE · 全量重验"),
+  TH("只重跑 TC-03？不够 —— 修复可能碰坏别人", 0.1),
+  CALL("run_tests(--all)", 0.08)
+]);
+tl.to(vrows[0], { opacity: 1, x: 0, duration: 0.3 });
+tl.to(vbars[0], { width: "100%", duration: 0.4, ease: "none" });
+tl.to(vrows[1], { opacity: 1, x: 0, duration: 0.3 }, "+=0.1");
+tl.to(vbars[1], { width: "100%", duration: 0.5, ease: "none" });
+tl.to(vrows[2], { opacity: 1, x: 0, duration: 0.3 }, "+=0.1");
+tl.to(vbars[2], { width: "100%", duration: 0.4, ease: "none" });
+tl.to(vrows[3], { opacity: 1, x: 0, duration: 0.3 }, "+=0.1");
+tl.to(vbars[3], { width: "100%", duration: 0.5, ease: "none" });
+tl.to(".reg-note", { opacity: 1, duration: 0.4 }, "+=0.2");
+typeScene(tl, [
+  RES("24/24 全绿 · TC-03 翻绿，相邻用例无回归", 0.1),
+  PRIN("每一次修复，都要重新证明整个世界")
+]);
+tl.call(() => { setStep(4, "done"); lightMini(4); });
+
+/* ---------- 5. 收敛判据 ---------- */
+tl.call(() => { setBanner("05 · 收敛判据", "迭代不是无限循环，而是有出口的循环"); setStep(5, "active"); });
+tl.call(() => showCard("i5"));
+typeScene(tl, [
+  PH("PRINCIPLE · 有界迭代"),
+  LOOP("轮次 1/5 · 检查收敛判据…", 0.1)
+]);
+tl.to(".loop-top", { opacity: 1, duration: 0.4 });
+tl.to(".crit", { opacity: 1, x: 0, duration: 0.35, stagger: 0.25 }, "+=0.1");
+tl.to(".escalate", { opacity: 1, duration: 0.4 }, "+=0.2");
+tl.to(".converge", { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.8)" }, "+=0.25");
+typeScene(tl, [
+  RES("判据全满足 → 判定收敛，退出循环", 0.1),
+  LOOP("若不收敛：错误×3 或轮次耗尽 → 升级人工", 0.1),
+  PRIN("没有出口的迭代，只是昂贵的打转")
+]);
+tl.call(() => { setStep(5, "done"); lightMini(5); });
+
+/* ---------- 6. 不作弊 ---------- */
+tl.call(() => { setBanner("06 · 不欺骗指标", "测试是裁判，不能贿赂裁判"); setStep(6, "active"); });
+tl.call(() => showCard("i6"));
+typeScene(tl, [
+  PH("PRINCIPLE · 诚实迭代"),
+  TH("其实还有一条更“快”的路摆在旁边…", 0.12)
+]);
+tl.to(".fpath.cheat", { opacity: 1, x: 0, duration: 0.4 });
+tl.to(".fpath.cheat .fst", { opacity: 1, scale: 1, rotate: -6, duration: 0.35, ease: "back.out(2.5)" }, "+=0.2");
+tl.call(() => shake(".fpath.cheat"));
+typeScene(tl, [
+  BLK("「改写断言 / 删除用例」→ 触碰红线，原则拦截", 0.15)
+]);
+tl.to(".fpath.right", { opacity: 1, x: 0, duration: 0.4 });
+tl.to(".fpath.right .fst", { opacity: 1, scale: 1, rotate: -6, duration: 0.35, ease: "back.out(2.5)" }, "+=0.2");
+tl.to(".fork-note", { opacity: 1, duration: 0.4 }, "+=0.2");
+typeScene(tl, [
+  RES("只为真实的世界优化，不为指标优化", 0.1),
+  PRIN("绝不通过降低标准来换取全绿")
+]);
+tl.call(() => { setStep(6, "done"); lightMini(6); });
+
+/* ---------- 7. 记忆 + 交付 ---------- */
+tl.call(() => { setBanner("07 · 模式记忆与交付", "同一个 bug，不修第二次"); setStep(7, "active"); });
+tl.call(() => showCard("i7"));
+typeScene(tl, [
+  PH("PRINCIPLE · 错误记忆"),
+  CALL("memory.write(pattern)", 0.1)
+]);
+tl.to(".mem", { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" });
+typeScene(tl, [
+  MEM("「状态变更后必须持久化」→ 已写入长期记忆", 0.12),
+  MEM("未来任何 add/remove/toggle 自动附加 save() 检查", 0.1)
+]);
+tl.to(".dstat", { opacity: 1, y: 0, duration: 0.4, stagger: 0.12 }, "+=0.1");
+tl.to(".delivered", { opacity: 1, scale: 1, duration: 0.5, ease: "back.out(1.6)" }, "+=0.25");
+tl.call(confettiBurst);
+typeScene(tl, [
+  RES("迭代 1 轮 · 改动 1 行 · 24/24 全绿 · 0 回归", 0.12),
+  RES("验证门禁重新放行 —— 需求正式交付", 0.15),
+  { t: "洞察 → 规划 → 执行 → 验证 → 迭代 · 闭环完成", c: "st-dim", spd: 0.015, pause: 0.1 }
+]);
+tl.call(() => { setStep(7, "done"); $("#orb").classList.add("success"); });
+
+/* ================= 控制 ================= */
+let speedIdx = 0;
+const speeds = [1, 1.5, 2];
+$("#btnPlay").addEventListener("click", () => {
+  if (tl.progress() === 1){ resetAll(); tl.restart(); return; }
+  if (tl.paused()){ tl.play(); $("#btnPlay").textContent = "❚❚ 暂停"; }
+  else { tl.pause(); $("#btnPlay").textContent = "▶ 播放"; }
+});
+$("#btnReplay").addEventListener("click", () => {
+  resetAll(); tl.restart(); $("#btnPlay").textContent = "❚❚ 暂停";
+});
+$("#btnSpeed").addEventListener("click", () => {
+  speedIdx = (speedIdx + 1) % speeds.length;
+  tl.timeScale(speeds[speedIdx]);
+  $("#btnSpeed").textContent = "速度 " + speeds[speedIdx].toFixed(1) + "×";
+});
+document.addEventListener("keydown", e => {
+  if (e.code === "Space" && (e.target === document.body || e.target === document.documentElement)){
+    e.preventDefault(); $("#btnPlay").click();
+  }
+});
+
+/* 调试：#t=秒 可直接定位到某一时刻查看 */
+const dbg = location.hash.match(/t=([\d.]+)/);
+if (dbg){
+  const st = document.createElement("style");
+  st.textContent = "*{transition:none !important}";
+  document.head.appendChild(st);
+  gsap.ticker.lagSmoothing(0);
+  tl.seek(parseFloat(dbg[1]), false);
+  tl.pause();
+  $("#btnPlay").textContent = "▶ 播放";
+}
+</script>
+</body>
+</html>
